@@ -1,0 +1,228 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  firstName String?
+  lastName  String?
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // User preferences as JSON
+  preferences String @default("{}")
+  timezone    String @default("UTC")
+
+  // Relations
+  events     Event[]
+  categories Category[]
+  habits     Habit[]
+  productivityPatterns ProductivityPattern[]
+  learningModels UserLearningModel[]
+  insights UserInsight[]
+  recommendations Recommendation[]
+
+  @@map("users")
+}
+
+model Category {
+  id     String @id @default(cuid())
+  name   String
+  color  String @default("#3B82F6")
+  userId String
+
+  // Relations
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events Event[]
+
+  @@unique([name, userId])
+  @@map("categories")
+}
+
+model Event {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  startTime   DateTime
+  endTime     DateTime
+  priority    String  @default("MEDIUM")
+  status      String    @default("SCHEDULED")
+  location    String?
+  isAllDay    Boolean   @default(false)
+  userId      String
+  categoryId  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Recurrence pattern as JSON
+  recurrence String?
+
+  // AI-generated insights
+  aiInsights String?
+
+  // Relations
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  habits   Habit[]
+
+  @@index([userId, startTime])
+  @@index([userId, status])
+  @@map("events")
+}
+
+model Habit {
+  id               String    @id @default(cuid())
+  eventId          String
+  expectedDuration Int? // in minutes
+  actualDuration   Int? // in minutes
+  completedAt      DateTime?
+  quality          Int? // 1-5 rating
+  notes            String?
+  userId           String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // Extended tracking fields
+  energyLevel      Int? // 1-5 energy rating at start
+  focusLevel       Int? // 1-5 focus rating during task
+  interruptions    Int? // number of interruptions
+  environment      String? // work environment (home, office, cafe, etc.)
+  mood             Int? // 1-5 mood rating at start
+  difficultyRating Int? // 1-5 perceived difficulty
+  satisfactionRating Int? // 1-5 satisfaction with outcome
+
+  // Relations
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, completedAt])
+  @@index([eventId])
+  @@index([userId, createdAt])
+  @@map("habits")
+}
+
+// Models for advanced analytics and machine learning
+model ProductivityPattern {
+  id          String   @id @default(cuid())
+  userId      String
+  patternType String   // 'daily', 'weekly', 'task_sequence', 'energy_cycle'
+  timeFrame   String   // time period this pattern applies to
+  confidence  Float    // 0-1, confidence level of the pattern
+  data        String     // pattern-specific data
+  metadata    String?    // additional context and parameters
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  validUntil  DateTime? // when pattern expires/needs refresh
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, patternType])
+  @@index([userId, isActive])
+  @@map("productivity_patterns")
+}
+
+model UserLearningModel {
+  id          String   @id @default(cuid())
+  userId      String
+  modelType   String   // 'time_estimation', 'energy_prediction', 'completion_probability'
+  modelData   String     // serialized model parameters
+  performance String     // accuracy metrics and validation scores
+  trainingData String?   // summary of training data used
+  version     Int      @default(1)
+  isActive    Boolean  @default(true)
+  lastTrained DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, modelType, isActive])
+  @@map("user_learning_models")
+}
+
+model UserInsight {
+  id            String   @id @default(cuid())
+  userId        String
+  insightType   String   // 'peak_hours', 'optimal_break', 'task_affinity', 'energy_pattern'
+  title         String
+  description   String
+  data          String     // insight-specific data and metrics
+  confidence    Float    // 0-1, confidence in this insight
+  actionable    Boolean  @default(true) // whether user can act on this insight
+  priority      String @default("MEDIUM")
+  category      String?  // grouping category for insights
+  isRead        Boolean  @default(false)
+  isArchived    Boolean  @default(false)
+  validFrom     DateTime @default(now())
+  validUntil    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, insightType])
+  @@index([userId, isRead, isArchived])
+  @@map("user_insights")
+}
+
+model Recommendation {
+  id              String   @id @default(cuid())
+  userId          String
+  recommendationType String // 'schedule_optimization', 'task_timing', 'break_suggestion', 'habit_formation'
+  title           String
+  description     String
+  actionData      String     // specific action to take
+  reasoning       String?  // explanation of why this recommendation was made
+  confidence      Float    // 0-1, confidence in this recommendation
+  priority        String @default("MEDIUM")
+  estimatedBenefit String? // expected improvement from following recommendation
+  isApplied       Boolean  @default(false)
+  appliedAt       DateTime?
+  isAccepted      Boolean  @default(false)
+  isDismissed     Boolean  @default(false)
+  expiresAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, recommendationType])
+  @@index([userId, isApplied, isDismissed])
+  @@map("recommendations")
+}
+
+// Model for storing aggregated analytics data for performance
+model AnalyticsSnapshot {
+  id             String   @id @default(cuid())
+  userId         String
+  snapshotType   String   // 'daily', 'weekly', 'monthly'
+  date           DateTime // the date this snapshot represents
+  metricsData    String     // pre-calculated metrics
+  trendsData     String?    // trend analysis data
+  comparisonsData String?   // comparison with previous periods
+  createdAt      DateTime @default(now())
+
+  @@unique([userId, snapshotType, date])
+  @@index([userId, snapshotType])
+  @@map("analytics_snapshots")
+}
+
+// Note: SQLite doesn't support enums, using strings instead
+// Priority values: LOW, MEDIUM, HIGH, URGENT
+// Status values: SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED, POSTPONED

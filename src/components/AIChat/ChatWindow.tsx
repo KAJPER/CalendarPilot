@@ -1,0 +1,368 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { MessageCircle, X, Minimize2, Maximize2, Settings } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import MessageList from './MessageList';
+import ChatInput from './ChatInput';
+import VoiceInput from './VoiceInput';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { ChatMessage } from '@/types';
+
+interface ChatWindowProps {
+  isOpen: boolean;
+  onToggle: () => void;
+}
+
+const getWelcomeMessage = (language: 'pl' | 'en'): ChatMessage => ({
+  id: '1',
+  content: language === 'pl' 
+    ? 'Cześć! Jestem Twoim asystentem AI do kalendarza. Mogę pomóc Ci planować wydarzenia, optymalizować czas i efektywniej zarządzać kalendarzem. Co chciałbyś dzisiaj zrobić?'
+    : 'Hi! I\'m your AI calendar assistant. I can help you schedule events, optimize your time, and manage your calendar more efficiently. What would you like to do today?',
+  role: 'assistant',
+  timestamp: new Date(Date.now() - 5 * 60 * 1000),
+  type: 'text',
+});
+
+const ChatWindow: React.FC<ChatWindowProps> = ({ 
+  isOpen, 
+  onToggle
+}) => {
+  const { language } = useLanguage();
+  const [messages, setMessages] = useState<ChatMessage[]>([getWelcomeMessage(language)]);
+  const [isMinimized, setIsMinimized] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
+  const [conversationId, setConversationId] = useState<string | undefined>(() => {
+    // Generate or retrieve conversation ID
+    const stored = localStorage.getItem('calendarpilot-conversation-id');
+    if (stored) {
+      console.log('ChatWindow: Using stored conversation ID:', stored);
+      return stored;
+    }
+    const id = `conv_${Date.now()}`;
+    localStorage.setItem('calendarpilot-conversation-id', id);
+    console.log('ChatWindow: Created new conversation ID:', id);
+    return id;
+  });
+  const [showSettings, setShowSettings] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    setTimeout(() => {
+      if (messagesContainerRef.current) {
+        messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+      }
+    }, 100);
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, isTyping]);
+
+  const handleSendMessage = async (content: string) => {
+    const userMessage: ChatMessage = {
+      id: Date.now().toString(),
+      content,
+      role: 'user',
+      timestamp: new Date(),
+      type: 'text',
+    };
+
+    setMessages(prev => [...prev, userMessage]);
+    setIsTyping(true);
+
+    try {
+      // Get current events from localStorage to send to backend
+      let currentEvents = [];
+      try {
+        const savedEvents = localStorage.getItem('calendarpilot-events');
+        console.log('ChatWindow: Raw savedEvents from localStorage:', savedEvents);
+        if (savedEvents) {
+          currentEvents = JSON.parse(savedEvents);
+          console.log('ChatWindow: Parsed events:', currentEvents);
+          console.log('ChatWindow: Events count:', currentEvents.length);
+        } else {
+          console.log('ChatWindow: No events found in localStorage');
+        }
+      } catch (error) {
+        console.error('Error loading events for chat:', error);
+      }
+
+      // Send message to AI API with language preference and current events
+      const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+      console.log('ChatWindow: Sending message with conversationId:', conversationId);
+      console.log('ChatWindow: About to send events:', currentEvents);
+      console.log('ChatWindow: Language being sent:', language);
+      
+      const response = await fetch(`${API_URL}/chat/message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: content,
+          context: {
+            conversationId,
+            timestamp: new Date().toISOString(),
+            language,
+            events: currentEvents // Send current events to backend
+          }
+        }),
+      });
+
+      const result = await response.json();
+      console.log('ChatWindow: Received API response:', result);
+
+      if (result.success) {
+        const aiResponse: ChatMessage = {
+          id: result.data.id,
+          content: result.data.content,
+          role: 'assistant',
+          timestamp: new Date(result.data.timestamp),
+          type: result.data.type || 'text',
+          metadata: result.data.metadata
+        };
+
+        // Handle event creation
+        console.log('ChatWindow: Checking for event creation - type:', result.data.type, 'metadata:', result.data.metadata);
+        if (result.data.type === 'event_creation' && result.data.metadata?.eventData) {
+          const eventData = result.data.metadata.eventData;
+          
+          // Log the event data for debugging
+          console.log('Creating event from AI:', eventData);
+          
+          const newEvent = {
+            id: Date.now().toString(),
+            title: eventData.title || 'Nowe wydarzenie',
+            description: eventData.description || '',
+            start: eventData.startTime ? new Date(eventData.startTime) : new Date(),
+            end: eventData.endTime ? new Date(eventData.endTime) : new Date(),
+            priority: eventData.priority || 'p3',
+            category: 'Personal',
+            location: eventData.location || '',
+            isAllDay: eventData.isAllDay || false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+          
+          console.log('ChatWindow: eventData received:', eventData);
+          console.log('ChatWindow: eventData.startTime:', eventData.startTime);
+          console.log('ChatWindow: eventData.endTime:', eventData.endTime);
+          
+          console.log('Final event object:', newEvent);
+
+          // Add event to localStorage
+          try {
+            const savedEvents = localStorage.getItem('calendarpilot-events');
+            const events = savedEvents ? JSON.parse(savedEvents) : [];
+            console.log('Current events before adding:', events);
+            
+            events.push(newEvent);
+            console.log('Events after adding new event:', events);
+            
+            localStorage.setItem('calendarpilot-events', JSON.stringify(events));
+            console.log('Event saved to localStorage');
+            
+            // Notify calendar to refresh
+            window.dispatchEvent(new CustomEvent('events-updated'));
+            console.log('Dispatched events-updated event');
+          } catch (error) {
+            console.error('Error saving event:', error);
+          }
+        }
+
+        setMessages(prev => [...prev, aiResponse]);
+        
+        if (result.data.conversationId) {
+          console.log('ChatWindow: Received conversationId from backend:', result.data.conversationId);
+          setConversationId(result.data.conversationId);
+          localStorage.setItem('calendarpilot-conversation-id', result.data.conversationId);
+        }
+        
+        // Scroll after AI response
+        setTimeout(() => scrollToBottom(), 100);
+      } else {
+        throw new Error(result.message || 'API Error');
+      }
+    } catch (error) {
+      console.error('ChatWindow: Error handling conversation:', error);
+      
+      // Check if it's a fetch error
+      if (error instanceof TypeError && error.message.includes('fetch')) {
+        console.error('ChatWindow: Network error - backend may not be running');
+      }
+      
+      const errorMessage: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        content: language === 'pl' 
+          ? `Przepraszam, wystąpił błąd podczas przetwarzania Twojej wiadomości. Szczegóły: ${error instanceof Error ? error.message : 'Nieznany błąd'}`
+          : `Sorry, there was an error processing your message. Details: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        role: 'assistant',
+        timestamp: new Date(),
+        type: 'text',
+      };
+
+      setMessages(prev => [...prev, errorMessage]);
+    } finally {
+      // Always set typing to false in the finally block
+      setIsTyping(false);
+      // Force scroll after typing stops
+      setTimeout(() => scrollToBottom(), 200);
+    }
+  };
+
+
+  const handleVoiceMessage = async (transcript: string) => {
+    // Simple voice processing - just send the transcript directly
+    // Future enhancement: Add voice processing logic here if needed
+    await handleSendMessage(transcript);
+  };
+
+  const toggleMinimize = () => {
+    setIsMinimized(!isMinimized);
+  };
+
+  if (!isOpen) {
+    return (
+      <motion.button
+        initial={{ scale: 0, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        whileHover={{ scale: 1.05 }}
+        whileTap={{ scale: 0.95 }}
+        onClick={onToggle}
+        className="fixed bottom-6 right-6 z-40 bg-blue-600 text-white p-4 rounded-full shadow-strong hover:bg-blue-700 transition-colors"
+      >
+        <MessageCircle className="h-6 w-6" />
+      </motion.button>
+    );
+  }
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        initial={{ opacity: 0, scale: 0.8, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.8, y: 20 }}
+        transition={{ duration: 0.3, ease: 'easeOut' }}
+        className="fixed bottom-6 right-6 z-40 bg-white rounded-xl shadow-strong border border-border-light"
+        style={{
+          width: '380px',
+          height: isMinimized ? '60px' : '500px',
+        }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 border-b border-border-light bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-t-xl">
+          <div className="flex items-center space-x-3">
+            <div className="relative">
+              <div className="w-8 h-8 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
+                <MessageCircle className="h-4 w-4" />
+              </div>
+              <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-400 border-2 border-white rounded-full"></div>
+            </div>
+            <div>
+              <h3 className="font-semibold text-sm">
+                {language === 'pl' ? 'Asystent AI' : 'AI Assistant'}
+              </h3>
+              <p className="text-xs opacity-90 flex items-center space-x-1">
+                <span>{language === 'pl' ? 'Online • Gotowy do pomocy' : 'Online • Ready to help'}</span>
+                <span className="text-xs px-1 py-0.5 bg-white bg-opacity-20 rounded">
+                  {language.toUpperCase()}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-1">
+            <button
+              onClick={() => setShowSettings(!showSettings)}
+              className="p-1.5 hover:bg-white hover:bg-opacity-20 rounded-lg transition-colors"
+              title={language === 'pl' ? 'Ustawienia' : 'Settings'}
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+            <button
+              onClick={toggleMinimize}
+              className="p-1.5 hover:bg-white hover:bg-opacity-20 rounded-lg transition-colors"
+            >
+              {isMinimized ? (
+                <Maximize2 className="h-4 w-4" />
+              ) : (
+                <Minimize2 className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              onClick={onToggle}
+              className="p-1.5 hover:bg-white hover:bg-opacity-20 rounded-lg transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Chat Content */}
+        <AnimatePresence>
+          {!isMinimized && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 440 }}
+              exit={{ opacity: 0, height: 0 }}
+              className="flex flex-col"
+            >
+              {/* Messages Container */}
+              <div className="flex-1 overflow-hidden" style={{ height: '320px' }}>
+                <div 
+                  ref={messagesContainerRef}
+                  className="h-full overflow-y-auto px-4 py-4 chat-messages"
+                >
+                  <MessageList 
+                    messages={messages} 
+                    isTyping={isTyping}
+                  />
+                  <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* Input Area */}
+              <div className="border-t border-border-light p-4 space-y-3 flex-shrink-0">
+                <div className="flex items-center space-x-2">
+                  <ChatInput onSendMessage={handleSendMessage} />
+                  <VoiceInput 
+                    onVoiceMessage={handleVoiceMessage} 
+                    language={language}
+                  />
+                </div>
+                
+                {/* Quick Actions */}
+                <div className="flex flex-wrap gap-2">
+                  {(() => {
+                    const quickActions = language === 'pl' 
+                      ? [
+                          { text: "Co mam dzisiaj?" },
+                          { text: "Zaplanuj spotkanie" },
+                          { text: "Znajdź wolny czas" }
+                        ]
+                      : [
+                          { text: "What's on my schedule?" },
+                          { text: "Schedule a meeting" },
+                          { text: "Find free time" }
+                        ];
+                    return quickActions.map((action, index) => (
+                      <button
+                        key={index}
+                        onClick={() => handleSendMessage(action.text)}
+                        className="text-xs px-3 py-1 bg-gray-100 hover:bg-gray-200 rounded-full transition-colors"
+                      >
+                        {action.text}
+                      </button>
+                    ));
+                  })()}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
+export default ChatWindow;
