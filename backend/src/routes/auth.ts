@@ -13,6 +13,7 @@ router.post('/login', validate(schemas.login), AuthController.login);
 // Protected routes
 router.use(authenticate); // Apply authentication middleware to all routes below
 
+router.get('/me', AuthController.getProfile);
 router.get('/profile', AuthController.getProfile);
 router.put('/profile', validate(Joi.object({
   firstName: Joi.string().trim().min(1).max(50).optional(),

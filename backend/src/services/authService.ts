@@ -80,7 +80,7 @@ export class AuthService {
           firstName,
           lastName,
           timezone,
-          preferences: defaultPreferences
+          preferences: JSON.stringify(defaultPreferences)
         },
         select: {
           id: true,
@@ -181,7 +181,13 @@ export class AuthService {
       throw new AppError('User not found', 404);
     }
 
-    return user;
+    // Parse preferences from JSON string
+    const parsedUser = {
+      ...user,
+      preferences: user.preferences ? JSON.parse(user.preferences) : {}
+    };
+
+    return parsedUser;
   }
 
   /**
@@ -208,7 +214,7 @@ export class AuthService {
           firstName: data.firstName,
           lastName: data.lastName,
           timezone: data.timezone,
-          preferences: data.preferences
+          preferences: data.preferences ? JSON.stringify(data.preferences) : undefined
         },
         select: {
           id: true,
@@ -223,7 +229,13 @@ export class AuthService {
 
       logger.info('User profile updated:', { userId });
 
-      return user;
+      // Parse preferences from JSON string
+      const parsedUser = {
+        ...user,
+        preferences: user.preferences ? JSON.parse(user.preferences) : {}
+      };
+
+      return parsedUser;
     } catch (error) {
       logger.error('Profile update error:', error);
       throw new AppError('Failed to update profile', 500);

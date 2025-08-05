@@ -41,7 +41,7 @@ export interface ChatMessage {
   content: string;
   role: 'user' | 'assistant';
   timestamp: Date;
-  type: 'text' | 'event_suggestion' | 'calendar_update';
+  type: 'text' | 'event_suggestion' | 'calendar_update' | 'event_confirmation' | 'error';
   metadata?: {
     title?: string;
     time?: string;

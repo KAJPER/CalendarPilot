@@ -1,169 +1,169 @@
-import { useState } from 'react';
-import { Calendar, Settings, Menu, X } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import CalendarView from '@/components/Calendar/CalendarView';
-import ChatWindow from '@/components/AIChat/ChatWindow';
-import SuggestionButton from '@/components/SmartSuggestions/SuggestionButton';
-import StatsWidget from '@/components/Dashboard/StatsWidget';
-import GoalProgress from '@/components/Dashboard/GoalProgress';
-import SettingsPanel from '@/components/Settings/SettingsPanel';
-import { useLanguage } from '@/contexts/LanguageContext';
-import type { CalendarView as CalendarViewType } from '@/types';
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { LanguageProvider } from './contexts/LanguageContext';
+import { SettingsProvider } from './contexts/SettingsContext';
+import Header from './components/Layout/Header';
+import LandingPage from './components/Landing/LandingPage';
+import LoginPage from './components/Auth/LoginPage';
+import RegisterPage from './components/Auth/RegisterPage';
+import CalendarApp from './components/CalendarApp';
+import GoalsPage from './components/Goals/GoalsPage';
+
+// Protected Route Component
+const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Ładowanie...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+// Public Route Component (redirect if authenticated)
+const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">Ładowanie...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (user) {
+    return <Navigate to="/calendar" replace />;
+  }
+
+  return <>{children}</>;
+};
 
 function App() {
-  const { t } = useLanguage();
-  const [currentView, setCurrentView] = useState<CalendarViewType>('month');
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-
-  const toggleChat = () => setIsChatOpen(!isChatOpen);
-  const toggleSidebar = () => setIsSidebarOpen(!isSidebarOpen);
-  const toggleSettings = () => setIsSettingsOpen(!isSettingsOpen);
-
   return (
-    <div className="min-h-screen bg-background-primary">
-      {/* Header */}
-      <header className="bg-white border-b border-border-light px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center space-x-4">
-          <button
-            onClick={toggleSidebar}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors lg:hidden"
-            aria-label="Toggle sidebar"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex items-center space-x-2">
-            <Calendar className="h-8 w-8 text-blue-600" />
-            <h1 className="text-xl font-bold text-text-primary">CalendarPilot</h1>
-          </div>
-        </div>
+    <Router>
+      <AuthProvider>
+        <LanguageProvider>
+          <SettingsProvider>
+            <div className="min-h-screen bg-gray-50">
+              <Routes>
+                {/* Public Routes */}
+                <Route
+                  path="/"
+                  element={
+                    <PublicRoute>
+                      <LandingPage />
+                    </PublicRoute>
+                  }
+                />
+                <Route
+                  path="/login"
+                  element={
+                    <PublicRoute>
+                      <LoginPage />
+                    </PublicRoute>
+                  }
+                />
+                <Route
+                  path="/register"
+                  element={
+                    <PublicRoute>
+                      <RegisterPage />
+                    </PublicRoute>
+                  }
+                />
 
-        <nav className="hidden md:flex items-center space-x-1">
-          {(['month', 'week', 'day', 'agenda'] as CalendarViewType[]).map((view) => (
-            <button
-              key={view}
-              onClick={() => setCurrentView(view)}
-              className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                currentView === view
-                  ? 'bg-blue-100 text-blue-700'
-                  : 'text-text-secondary hover:bg-gray-100'
-              }`}
-            >
-              {t(`calendar.${view}`)}
-            </button>
-          ))}
-        </nav>
+                {/* Protected Routes */}
+                <Route
+                  path="/calendar"
+                  element={
+                    <ProtectedRoute>
+                      <div className="min-h-screen bg-background-primary">
+                        <Header />
+                        <CalendarApp />
+                      </div>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/analytics"
+                  element={
+                    <ProtectedRoute>
+                      <div className="min-h-screen bg-background-primary">
+                        <Header />
+                        <div className="p-8">
+                          <h1 className="text-3xl font-bold text-gray-900 mb-4">Analityka</h1>
+                          <p className="text-gray-600">Strona analityki - w budowie</p>
+                        </div>
+                      </div>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/goals"
+                  element={
+                    <ProtectedRoute>
+                      <div className="min-h-screen bg-background-primary">
+                        <Header />
+                        <div className="p-8">
+                          <GoalsPage />
+                        </div>
+                      </div>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/profile"
+                  element={
+                    <ProtectedRoute>
+                      <div className="min-h-screen bg-background-primary">
+                        <Header />
+                        <div className="p-8">
+                          <h1 className="text-3xl font-bold text-gray-900 mb-4">Profil</h1>
+                          <p className="text-gray-600">Strona profilu - w budowie</p>
+                        </div>
+                      </div>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings"
+                  element={
+                    <ProtectedRoute>
+                      <div className="min-h-screen bg-background-primary">
+                        <Header />
+                        <div className="p-8">
+                          <h1 className="text-3xl font-bold text-gray-900 mb-4">Ustawienia</h1>
+                          <p className="text-gray-600">Strona ustawień - w budowie</p>
+                        </div>
+                      </div>
+                    </ProtectedRoute>
+                  }
+                />
 
-        <div className="flex items-center space-x-2">
-          <SuggestionButton />
-          <button 
-            onClick={toggleSettings}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-            title={t('settings.title')}
-          >
-            <Settings className="h-5 w-5 text-text-secondary" />
-          </button>
-        </div>
-      </header>
-
-      <div className="flex h-[calc(100vh-64px)]">
-        {/* Sidebar */}
-        <AnimatePresence>
-          {(isSidebarOpen || window.innerWidth >= 1024) && (
-            <motion.aside
-              initial={{ x: -320, opacity: 0 }}
-              animate={{ x: 0, opacity: 1 }}
-              exit={{ x: -320, opacity: 0 }}
-              transition={{ duration: 0.3, ease: 'easeInOut' }}
-              className="w-80 bg-white border-r border-border-light p-4 space-y-6 overflow-y-auto lg:relative fixed inset-y-0 left-0 z-30 lg:z-auto"
-            >
-              <div className="flex items-center justify-between lg:hidden">
-                <h2 className="text-lg font-semibold text-text-primary">{t('dashboard.overview')}</h2>
-                <button
-                  onClick={toggleSidebar}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              {/* Mobile view selector */}
-              <div className="md:hidden">
-                <h3 className="text-sm font-medium text-text-secondary mb-2">View</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['month', 'week', 'day', 'agenda'] as CalendarViewType[]).map((view) => (
-                    <button
-                      key={view}
-                      onClick={() => {
-                        setCurrentView(view);
-                        setIsSidebarOpen(false);
-                      }}
-                      className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        currentView === view
-                          ? 'bg-blue-100 text-blue-700'
-                          : 'text-text-secondary hover:bg-gray-100'
-                      }`}
-                    >
-                      {t(`calendar.${view}`)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Stats Widget */}
-              <StatsWidget />
-
-              {/* Goal Progress */}
-              <GoalProgress />
-
-              {/* Quick Actions */}
-              <div>
-                <h3 className="text-sm font-medium text-text-secondary mb-3">{t('common.quickActions')}</h3>
-                <div className="space-y-2">
-                  <button className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-gray-100 rounded-lg transition-colors">
-                    {t('event.create')}
-                  </button>
-                  <button className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-gray-100 rounded-lg transition-colors">
-                    {t('common.scheduleMeeting')}
-                  </button>
-                  <button className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-gray-100 rounded-lg transition-colors">
-                    {t('common.setReminder')}
-                  </button>
-                  <button className="w-full text-left px-3 py-2 text-sm text-text-primary hover:bg-gray-100 rounded-lg transition-colors">
-                    {t('nav.goals')}
-                  </button>
-                </div>
-              </div>
-            </motion.aside>
-          )}
-        </AnimatePresence>
-
-        {/* Overlay for mobile sidebar */}
-        <AnimatePresence>
-          {isSidebarOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black bg-opacity-25 z-20 lg:hidden"
-              onClick={toggleSidebar}
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Main Content */}
-        <main className="flex-1 overflow-hidden">
-          <CalendarView currentView={currentView} />
-        </main>
-      </div>
-
-      {/* Floating AI Chat Window */}
-      <ChatWindow isOpen={isChatOpen} onToggle={toggleChat} />
-
-      {/* Settings Panel */}
-      <SettingsPanel isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-    </div>
+                {/* Fallback route */}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </div>
+          </SettingsProvider>
+        </LanguageProvider>
+      </AuthProvider>
+    </Router>
   );
 }
 

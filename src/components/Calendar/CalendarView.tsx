@@ -10,21 +10,15 @@ import 'react-big-calendar/lib/css/react-big-calendar.css';
 
 import { enUS, pl } from 'date-fns/locale';
 import { useLanguage } from '@/contexts/LanguageContext';
-
-const locales = {
-  'en-US': enUS,
-  'pl': pl,
-};
+import { useAuth } from '@/contexts/AuthContext';
 
 interface CalendarViewProps {
   currentView: CalendarViewType;
 }
 
-// Empty events array - no sample data
-const sampleEvents: CalendarEvent[] = [];
-
 const CalendarView: React.FC<CalendarViewProps> = ({ currentView }) => {
   const { language } = useLanguage();
+  const { user } = useAuth();
   
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
@@ -54,39 +48,61 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView }) => {
       setIsLoading(true);
       const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
       
-      // Load existing events from localStorage (excluding sample events)
-      const savedEvents = localStorage.getItem('calendarpilot-events');
+      if (user) {
+        // Try to load from API first for authenticated users
+        try {
+          const token = localStorage.getItem('calendarpilot-token');
+          if (token) {
+            const response = await fetch(`${API_URL}/events`, {
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+            });
+
+            if (response.ok) {
+              const result = await response.json();
+              if (result.success && result.data.events) {
+                const convertedEvents = result.data.events.map((event: any) => ({
+                  ...event,
+                  start: new Date(event.startTime),
+                  end: new Date(event.endTime),
+                  createdAt: new Date(event.createdAt),
+                  updatedAt: new Date(event.updatedAt),
+                }));
+                console.log('CalendarView: Loading events from API:', convertedEvents);
+                setEvents(convertedEvents);
+                return;
+              }
+            }
+          }
+        } catch (apiError) {
+          console.error('Error loading from API, falling back to localStorage:', apiError);
+        }
+      }
+      
+      // Fallback to localStorage for guest users or API errors
+      const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
+      const savedEvents = localStorage.getItem(storageKey);
+      
       if (savedEvents) {
         try {
           const parsedEvents = JSON.parse(savedEvents);
-          // Only load if it's not the old sample events
           if (Array.isArray(parsedEvents) && parsedEvents.length > 0) {
-            // Check if these are real user events (not sample events)
-            const hasRealEvents = parsedEvents.some((event: any) => 
-              !['Team Meeting', 'Project Deadline', 'Lunch with Sarah'].includes(event.title)
-            );
-            
-            if (hasRealEvents || parsedEvents.length === 0) {
-              const convertedEvents = parsedEvents.map((event: any) => ({
-                ...event,
-                start: new Date(event.start),
-                end: new Date(event.end),
-                createdAt: new Date(event.createdAt),
-                updatedAt: new Date(event.updatedAt),
-              }));
-              console.log('CalendarView: Loading events from localStorage:', convertedEvents);
-              setEvents(convertedEvents);
-            } else {
-              // Remove old sample events
-              localStorage.removeItem('calendarpilot-events');
-              setEvents([]);
-            }
+            const convertedEvents = parsedEvents.map((event: any) => ({
+              ...event,
+              start: new Date(event.start),
+              end: new Date(event.end),
+              createdAt: new Date(event.createdAt),
+              updatedAt: new Date(event.updatedAt),
+            }));
+            console.log('CalendarView: Loading events from localStorage:', convertedEvents);
+            setEvents(convertedEvents);
           } else {
             setEvents([]);
           }
         } catch (parseError) {
           console.error('Error parsing saved events:', parseError);
-          localStorage.removeItem('calendarpilot-events');
           setEvents([]);
         }
       } else {
@@ -105,10 +121,11 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView }) => {
   useEffect(() => {
     if (!isLoading) {
       try {
+        const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
         if (events.length > 0) {
-          localStorage.setItem('calendarpilot-events', JSON.stringify(events));
+          localStorage.setItem(storageKey, JSON.stringify(events));
         } else {
-          localStorage.removeItem('calendarpilot-events');
+          localStorage.removeItem(storageKey);
         }
         // Only dispatch event if this is NOT a reload from external source
         // This prevents infinite loops
@@ -116,7 +133,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView }) => {
         console.error('Error saving events to localStorage:', error);
       }
     }
-  }, [events, isLoading]);
+  }, [events, isLoading, user]);
 
   // Keyboard navigation
   const handleKeyDown = (event: React.KeyboardEvent) => {
@@ -194,27 +211,85 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView }) => {
     setIsEventModalOpen(true);
   };
 
-  const handleSaveEvent = (eventData: CalendarEvent) => {
+  const handleSaveEvent = async (eventData: CalendarEvent) => {
     const now = new Date();
+    const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
     
-    if (events.find(e => e.id === eventData.id)) {
-      // Update existing event
-      const updatedEvent = { 
-        ...eventData, 
-        updatedAt: now 
-      };
-      setEvents(events.map(e => e.id === eventData.id ? updatedEvent : e));
-    } else {
-      // Create new event
-      const newEvent = {
-        ...eventData,
-        createdAt: now,
-        updatedAt: now
-      };
-      setEvents([...events, newEvent]);
+    try {
+      let savedEvent: CalendarEvent;
+      
+      if (events.find(e => e.id === eventData.id)) {
+        // Update existing event
+        savedEvent = { 
+          ...eventData, 
+          updatedAt: now 
+        };
+      } else {
+        // Create new event
+        savedEvent = {
+          ...eventData,
+          createdAt: now,
+          updatedAt: now
+        };
+      }
+
+      // Save to API if user is authenticated
+      if (user) {
+        try {
+          const token = localStorage.getItem('calendarpilot-token');
+          if (token) {
+            const method = events.find(e => e.id === eventData.id) ? 'PUT' : 'POST';
+            const url = method === 'PUT' ? `${API_URL}/events/${eventData.id}` : `${API_URL}/events`;
+            
+            const response = await fetch(url, {
+              method,
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                title: savedEvent.title,
+                description: savedEvent.description,
+                startTime: savedEvent.start,
+                endTime: savedEvent.end,
+                priority: savedEvent.priority,
+                category: savedEvent.category,
+                location: savedEvent.location,
+                isAllDay: savedEvent.isAllDay,
+              }),
+            });
+
+            if (response.ok) {
+              const result = await response.json();
+              if (result.success) {
+                console.log('Event saved to API successfully');
+              }
+            }
+          }
+        } catch (apiError) {
+          console.error('Error saving to API, using localStorage fallback:', apiError);
+        }
+      }
+
+      // Update local state
+      if (events.find(e => e.id === eventData.id)) {
+        setEvents(events.map(e => e.id === eventData.id ? savedEvent : e));
+      } else {
+        setEvents([...events, savedEvent]);
+      }
+
+      // Save to localStorage as backup
+      const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
+      const updatedEvents = events.find(e => e.id === eventData.id) 
+        ? events.map(e => e.id === eventData.id ? savedEvent : e)
+        : [...events, savedEvent];
+      localStorage.setItem(storageKey, JSON.stringify(updatedEvents));
+      
+    } catch (error) {
+      console.error('Error saving event:', error);
     }
     
-    // Notify dashboard of changes (only for manual saves)
+    // Notify dashboard of changes
     setTimeout(() => {
       window.dispatchEvent(new CustomEvent('events-updated'));
     }, 100);

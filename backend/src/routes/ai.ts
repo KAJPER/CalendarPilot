@@ -1,47 +1,41 @@
 import { Router } from 'express';
 import { AIController } from '@/controllers/aiController';
-import { validate, validateQuery, schemas } from '@/middleware/validation';
 import { authenticate } from '@/middleware/auth';
+import { validate } from '@/middleware/validation';
 import Joi from 'joi';
 
 const router = Router();
 
-// Apply authentication to all routes
+// Apply authentication middleware to all routes
 router.use(authenticate);
 
-// AI feature discovery
-router.get('/features', AIController.getAIFeatures);
+// Validation schemas
+const generateSuggestionsSchema = Joi.object({
+  events: Joi.array().items(Joi.object({
+    id: Joi.string().required(),
+    title: Joi.string().required(),
+    start: Joi.date().required(),
+    end: Joi.date().required(),
+    priority: Joi.string().optional(),
+    category: Joi.string().optional()
+  })).optional(),
+  goals: Joi.array().items(Joi.object({
+    id: Joi.string().required(),
+    title: Joi.string().required(),
+    target: Joi.number().required(),
+    current: Joi.number().required(),
+    deadline: Joi.date().required(),
+    priority: Joi.string().optional(),
+    category: Joi.string().optional()
+  })).optional(),
+  language: Joi.string().valid('pl', 'en').optional()
+});
 
-// Task parsing
-router.post('/parse-task', validate(schemas.parseTask), AIController.parseTask);
-
-// Productivity insights
-router.get('/insights', validateQuery(Joi.object({
-  timeframe: Joi.string().valid('week', 'month').default('week')
-})), AIController.getProductivityInsights);
-
-// Event suggestions
-router.get('/suggestions', AIController.getEventSuggestions);
-
-// Meeting agenda generation
-router.post('/meeting-agenda', validate(Joi.object({
-  eventTitle: Joi.string().required(),
-  description: Joi.string().optional(),
-  duration: Joi.number().integer().min(15).max(480).optional(),
-  attendees: Joi.array().items(Joi.string()).optional()
-})), AIController.generateMeetingAgenda);
-
-// Schedule optimization
-router.get('/schedule-optimization', AIController.getScheduleOptimization);
-
-// AI Chat (placeholder for future implementation)
-router.post('/chat', validate(Joi.object({
-  message: Joi.string().required(),
-  conversationHistory: Joi.array().items(Joi.object({
-    role: Joi.string().valid('user', 'assistant').required(),
-    content: Joi.string().required(),
-    timestamp: Joi.date().optional()
-  })).optional()
-})), AIController.chatWithAI);
+// Routes
+router.post('/suggestions', validate(generateSuggestionsSchema), AIController.generateSuggestions);
+router.get('/suggestions', AIController.getSuggestions);
+router.post('/suggestions/:suggestionId/apply', AIController.applySuggestion);
+router.post('/suggestions/:suggestionId/dismiss', AIController.dismissSuggestion);
+router.get('/insights', AIController.getInsights);
 
 export default router;

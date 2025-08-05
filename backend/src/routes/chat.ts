@@ -283,6 +283,11 @@ const generateResponse = (events: any[], query: string, language: string, locale
     : `Here are your upcoming events:\n\n${eventsList}`;
 };
 
+// Initialize OpenAI client
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
+});
+
 // Chat routes
 router.post('/message', validate(sendMessageSchema), async (req, res) => {
   try {
@@ -303,63 +308,147 @@ router.post('/message', validate(sendMessageSchema), async (req, res) => {
     console.log('Recent conversation:', conversation.slice(-2));
     
     // Get conversation context for better understanding
-    const recentMessages = conversation.slice(-4); // Last 4 messages for context
-    
-    // Check if this is an event creation command or confirmation
-    let eventCreation = detectEventCreation(message, language);
-    
-    // Check if user is confirming previous event creation request
-    const isConfirmation = ['tak', 'yes', 'dodaj', 'add', 'potwierdz', 'confirm'].some(word => 
-      message.toLowerCase().includes(word)
-    );
-    
-    // If it's a confirmation, try to extract event details from conversation history
-    if (isConfirmation && !eventCreation && recentMessages.length > 0) {
-      console.log('User confirming, checking conversation history...');
-      console.log('Recent messages:', recentMessages);
-      
-      // Look for event details in previous assistant messages
-      const lastAssistantMessage = recentMessages.filter(m => m.role === 'assistant').pop();
-      console.log('Last assistant message:', lastAssistantMessage);
-      
-      if (lastAssistantMessage && (lastAssistantMessage.content.includes('spotkanie') || lastAssistantMessage.content.includes('wydarzenia'))) {
-        // Extract event details from the conversation context
-        const conversationText = recentMessages.map(m => m.content).join(' ').toLowerCase();
-        console.log('Conversation text for parsing:', conversationText);
-        
-        eventCreation = detectEventCreation(conversationText, language);
-        console.log('Extracted event creation from history:', eventCreation);
-        
-        if (eventCreation) {
-          eventCreation.isEventCreation = true;
-        }
-      }
-    }
+    const recentMessages = conversation.slice(-6); // Last 6 messages for context
+    const providedEvents = context?.events || [];
     
     let responseContent = '';
     let responseType = 'text';
     let responseMetadata: any = { confidence: 0.95 };
     
-    if (eventCreation && eventCreation.isEventCreation) {
-      // This is a mock implementation since we can't actually access the database without auth
-      // In the frontend, we'll handle this with localStorage
-      responseContent = language === 'pl' 
-        ? `Dodano wydarzenie "${eventCreation.title}" ${eventCreation.location ? `w ${eventCreation.location}` : ''} ${eventCreation.isAllDay ? 'na cały dzień' : ''}. Wydarzenie ma priorytet ${eventCreation.priority === 'p4' ? 'niski' : eventCreation.priority === 'p1' ? 'wysoki' : 'średni'}.`
-        : `Added event "${eventCreation.title}" ${eventCreation.location ? `in ${eventCreation.location}` : ''} ${eventCreation.isAllDay ? 'for the whole day' : ''}. Event has ${eventCreation.priority === 'p4' ? 'low' : eventCreation.priority === 'p1' ? 'high' : 'medium'} priority.`;
-      
-      responseType = 'event_creation';
-      responseMetadata = {
-        confidence: 0.95,
-        intent: 'create_event',
-        eventData: eventCreation
-      };
+    // Use OpenAI to generate intelligent responses
+    if (process.env.OPENAI_API_KEY) {
+      try {
+        // Create system prompt with current events context
+        const currentEventsContext = providedEvents.length > 0 ? 
+          `\n\nCurrent user's events:\n${providedEvents.map(e => 
+            `- ${e.title} (${new Date(e.start).toLocaleString('pl-PL')}) ${e.location ? `w ${e.location}` : ''}`
+          ).join('\n')}` : '\n\nUser has no events in their calendar.';
+        
+        const systemPrompt = `Jesteś inteligentnym asystentem kalendarza dla aplikacji CalendarPilot. Pomagasz użytkownikom w zarządzaniu czasem i planowaniu wydarzeń.
+
+Obecne wydarzenia użytkownika:${currentEventsContext}
+
+Twoje możliwości:
+1. Odpowiadanie na pytania o kalendarz i wydarzenia
+2. Sugerowanie tworzenia nowych wydarzeń
+3. Analiza harmonogramu użytkownika
+4. Udzielanie porad dotyczących produktywności
+5. Parsowanie próśb o utworzenie wydarzeń
+
+Jeśli użytkownik chce utworzyć wydarzenie (słowa kluczowe: "dodaj", "stwórz", "zaplanuj", "spotkanie", "wydarzenie"), użyj funkcji create_event.
+
+Odpowiadaj w języku polskim, bądź pomocny i naturalny. Używaj emotikonów oszczędnie.
+
+Aktualna data i czas: ${new Date().toLocaleString('pl-PL')}`;
+
+        const messages = [
+          { role: 'system', content: systemPrompt },
+          ...recentMessages.map(m => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+          { role: 'user', content: message }
+        ];
+
+        const functions = [
+          {
+            name: 'create_event',
+            description: 'Create a new calendar event based on user request',
+            parameters: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', description: 'Event title' },
+                description: { type: 'string', description: 'Event description' },
+                location: { type: 'string', description: 'Event location' },
+                startTime: { type: 'string', description: 'Start time in ISO format' },
+                endTime: { type: 'string', description: 'End time in ISO format' },
+                isAllDay: { type: 'boolean', description: 'Is this an all-day event' },
+                priority: { 
+                  type: 'string', 
+                  enum: ['p1', 'p2', 'p3', 'p4', 'p5'],
+                  description: 'Event priority (p1=highest, p5=lowest)' 
+                },
+                category: { type: 'string', description: 'Event category' }
+              },
+              required: ['title']
+            }
+          }
+        ];
+
+        const response = await openai.chat.completions.create({
+          model: 'gpt-4',
+          messages: messages as any,
+          functions: functions,
+          function_call: 'auto',
+          temperature: 0.7,
+          max_tokens: 500
+        });
+
+        const assistantMessage = response.choices[0]?.message;
+        
+        if (assistantMessage?.function_call) {
+          // Handle event creation
+          const functionArgs = JSON.parse(assistantMessage.function_call.arguments);
+          responseContent = `Utworzyłem wydarzenie "${functionArgs.title}"${functionArgs.location ? ` w ${functionArgs.location}` : ''}. Możesz zobaczyć je w swoim kalendarzu.`;
+          responseType = 'event_creation';
+          responseMetadata = {
+            confidence: 0.95,
+            intent: 'create_event',
+            eventData: {
+              ...functionArgs,
+              isEventCreation: true,
+              startTime: functionArgs.startTime ? new Date(functionArgs.startTime) : null,
+              endTime: functionArgs.endTime ? new Date(functionArgs.endTime) : null
+            }
+          };
+        } else {
+          // Regular chat response
+          responseContent = assistantMessage?.content || 'Przepraszam, nie mogę przetworzyć tej wiadomości.';
+          responseMetadata.intent = 'chat_response';
+        }
+        
+      } catch (openaiError) {
+        console.error('OpenAI error:', openaiError);
+        
+        // Fallback to simple rule-based responses
+        let eventCreation = detectEventCreation(message, language);
+        
+        if (eventCreation && eventCreation.isEventCreation) {
+          responseContent = language === 'pl' 
+            ? `Utworzyłem wydarzenie "${eventCreation.title}"${eventCreation.location ? ` w ${eventCreation.location}` : ''}. Sprawdź swój kalendarz.`
+            : `Created event "${eventCreation.title}"${eventCreation.location ? ` in ${eventCreation.location}` : ''}. Check your calendar.`;
+          
+          responseType = 'event_creation';
+          responseMetadata = {
+            confidence: 0.8,
+            intent: 'create_event',
+            eventData: eventCreation
+          };
+        } else {
+          const { events, startDate, endDate, locale } = await analyzeQueryAndFetchEvents(userId, message, language, providedEvents);
+          responseContent = generateResponse(events, message, language, locale, { startDate, endDate });
+          responseMetadata.intent = 'calendar_query';
+          responseMetadata.eventsFound = events.length;
+        }
+      }
     } else {
-      // Regular query handling - pass events from frontend context
-      const providedEvents = context?.events || [];
-      const { events, startDate, endDate, locale } = await analyzeQueryAndFetchEvents(userId, message, language, providedEvents);
-      responseContent = generateResponse(events, message, language, locale, { startDate, endDate });
-      responseMetadata.intent = 'calendar_query';
-      responseMetadata.eventsFound = events.length;
+      // No OpenAI key - use simple rule-based responses
+      let eventCreation = detectEventCreation(message, language);
+      
+      if (eventCreation && eventCreation.isEventCreation) {
+        responseContent = language === 'pl' 
+          ? `Utworzyłem wydarzenie "${eventCreation.title}"${eventCreation.location ? ` w ${eventCreation.location}` : ''}. Sprawdź swój kalendarz.`
+          : `Created event "${eventCreation.title}"${eventCreation.location ? ` in ${eventCreation.location}` : ''}. Check your calendar.`;
+        
+        responseType = 'event_creation';
+        responseMetadata = {
+          confidence: 0.8,
+          intent: 'create_event',
+          eventData: eventCreation
+        };
+      } else {
+        const { events, startDate, endDate, locale } = await analyzeQueryAndFetchEvents(userId, message, language, providedEvents);
+        responseContent = generateResponse(events, message, language, locale, { startDate, endDate });
+        responseMetadata.intent = 'calendar_query';
+        responseMetadata.eventsFound = events.length;
+      }
     }
     
     const response = {

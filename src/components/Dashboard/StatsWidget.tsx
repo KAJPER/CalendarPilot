@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Calendar, CheckCircle, TrendingUp, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { isAfter, isBefore, addDays, startOfWeek, endOfWeek } from 'date-fns';
+import { isAfter, isBefore, addDays } from 'date-fns';
 import type { DashboardStats, Priority, CalendarEvent } from '@/types';
 
 interface StatsWidgetProps {
@@ -43,8 +43,6 @@ const StatsWidget: React.FC<StatsWidgetProps> = ({ className = '' }) => {
         }));
 
         const now = new Date();
-        const weekStart = startOfWeek(now);
-        const weekEnd = endOfWeek(now);
         const nextWeek = addDays(now, 7);
 
         // Calculate stats

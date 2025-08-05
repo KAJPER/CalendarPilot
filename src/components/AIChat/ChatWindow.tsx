@@ -5,6 +5,7 @@ import MessageList from './MessageList';
 import ChatInput from './ChatInput';
 import VoiceInput from './VoiceInput';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useAuth } from '@/contexts/AuthContext';
 import type { ChatMessage } from '@/types';
 
 interface ChatWindowProps {
@@ -27,18 +28,20 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
   onToggle
 }) => {
   const { language } = useLanguage();
+  const { user } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([getWelcomeMessage(language)]);
   const [isMinimized, setIsMinimized] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [conversationId, setConversationId] = useState<string | undefined>(() => {
     // Generate or retrieve conversation ID
-    const stored = localStorage.getItem('calendarpilot-conversation-id');
+    const storageKey = user ? `calendarpilot-conversation-id-${user.id}` : 'calendarpilot-conversation-id';
+    const stored = localStorage.getItem(storageKey);
     if (stored) {
       console.log('ChatWindow: Using stored conversation ID:', stored);
       return stored;
     }
     const id = `conv_${Date.now()}`;
-    localStorage.setItem('calendarpilot-conversation-id', id);
+    localStorage.setItem(storageKey, id);
     console.log('ChatWindow: Created new conversation ID:', id);
     return id;
   });
@@ -74,7 +77,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       // Get current events from localStorage to send to backend
       let currentEvents = [];
       try {
-        const savedEvents = localStorage.getItem('calendarpilot-events');
+        const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
+        const savedEvents = localStorage.getItem(storageKey);
         console.log('ChatWindow: Raw savedEvents from localStorage:', savedEvents);
         if (savedEvents) {
           currentEvents = JSON.parse(savedEvents);
@@ -113,17 +117,9 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       console.log('ChatWindow: Received API response:', result);
 
       if (result.success) {
-        const aiResponse: ChatMessage = {
-          id: result.data.id,
-          content: result.data.content,
-          role: 'assistant',
-          timestamp: new Date(result.data.timestamp),
-          type: result.data.type || 'text',
-          metadata: result.data.metadata
-        };
-
         // Handle event creation
         console.log('ChatWindow: Checking for event creation - type:', result.data.type, 'metadata:', result.data.metadata);
+        let aiResponse: ChatMessage;
         if (result.data.type === 'event_creation' && result.data.metadata?.eventData) {
           const eventData = result.data.metadata.eventData;
           
@@ -152,22 +148,48 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
 
           // Add event to localStorage
           try {
-            const savedEvents = localStorage.getItem('calendarpilot-events');
+            const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
+            const savedEvents = localStorage.getItem(storageKey);
             const events = savedEvents ? JSON.parse(savedEvents) : [];
             console.log('Current events before adding:', events);
             
             events.push(newEvent);
             console.log('Events after adding new event:', events);
             
-            localStorage.setItem('calendarpilot-events', JSON.stringify(events));
+            localStorage.setItem(storageKey, JSON.stringify(events));
             console.log('Event saved to localStorage');
             
             // Notify calendar to refresh
             window.dispatchEvent(new CustomEvent('events-updated'));
             console.log('Dispatched events-updated event');
+            
+            // Create confirmation message for event creation
+            aiResponse = {
+              id: (Date.now() + 1).toString(),
+              content: result.data.content || `✅ Dodałem wydarzenie "${newEvent.title}" do Twojego kalendarza!`,
+              role: 'assistant' as const,
+              timestamp: new Date(),
+              type: 'event_confirmation'
+            };
           } catch (error) {
             console.error('Error saving event:', error);
+            aiResponse = {
+              id: (Date.now() + 1).toString(),
+              content: '❌ Wystąpił błąd podczas dodawania wydarzenia.',
+              role: 'assistant' as const,
+              timestamp: new Date(),
+              type: 'error'
+            };
           }
+        } else {
+          // Regular AI response
+          aiResponse = {
+            id: result.data.id.toString(),
+            content: result.data.content,
+            role: 'assistant' as const,
+            timestamp: new Date(result.data.timestamp),
+            type: result.data.type || 'text'
+          };
         }
 
         setMessages(prev => [...prev, aiResponse]);
@@ -175,7 +197,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
         if (result.data.conversationId) {
           console.log('ChatWindow: Received conversationId from backend:', result.data.conversationId);
           setConversationId(result.data.conversationId);
-          localStorage.setItem('calendarpilot-conversation-id', result.data.conversationId);
+          const storageKey = user ? `calendarpilot-conversation-id-${user.id}` : 'calendarpilot-conversation-id';
+          localStorage.setItem(storageKey, result.data.conversationId);
         }
         
         // Scroll after AI response

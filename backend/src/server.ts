@@ -200,6 +200,20 @@ const startServer = async () => {
     // Connect to database
     await connectDatabase();
     
+    // Initialize additional tables
+    try {
+      const { GoalService } = await import('@/services/goalService');
+      const { AISuggestionService } = await import('@/services/aiSuggestionService');
+      
+      await GoalService.initializeGoalsTable();
+      await AISuggestionService.initializeSuggestionsTable();
+      
+      logger.info('Additional database tables initialized successfully');
+    } catch (tableError) {
+      logger.warn('Warning: Could not initialize additional tables:', tableError);
+      // Don't fail startup for this
+    }
+    
     // Start listening for requests
     const server = app.listen(PORT, () => {
       logger.info(`🚀 CalendarPilot Backend API is running on port ${PORT}`);
