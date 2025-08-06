@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Calendar, Clock, MapPin, Tag, Trash2, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useForm } from 'react-hook-form';
+import { useForm, Controller } from 'react-hook-form';
 import type { CalendarEvent, EventFormData } from '@/types';
 
 interface EventModalProps {
@@ -47,7 +47,7 @@ const EventModal: React.FC<EventModalProps> = ({
     handleSubmit,
     reset,
     watch,
-    setValue,
+    control,
     formState: { errors },
   } = useForm<EventFormData>({
     defaultValues: {
@@ -279,21 +279,21 @@ const EventModal: React.FC<EventModalProps> = ({
                       <Clock className="inline h-4 w-4 mr-2" />
                       Start {isAllDay ? 'Date' : 'Date & Time'} *
                     </label>
-                    <input
-                      {...register('start', { 
-                        required: 'Start time is required',
-                        setValueAs: (value) => {
-                          if (!value) return new Date();
-                          return new Date(value);
-                        }
-                      })}
-                      type={isAllDay ? 'date' : 'datetime-local'}
-                      className="form-input"
-                      defaultValue={formatDateForInput(watch('start'), isAllDay)}
-                      onChange={(e) => {
-                        const newDate = e.target.value ? new Date(e.target.value) : new Date();
-                        setValue('start', newDate, { shouldValidate: true });
-                      }}
+                    <Controller
+                      name="start"
+                      control={control}
+                      rules={{ required: 'Start time is required' }}
+                      render={({ field }) => (
+                        <input
+                          type={isAllDay ? 'date' : 'datetime-local'}
+                          className="form-input"
+                          value={formatDateForInput(field.value, isAllDay)}
+                          onChange={(e) => {
+                            const newDate = e.target.value ? new Date(e.target.value) : new Date();
+                            field.onChange(newDate);
+                          }}
+                        />
+                      )}
                     />
                     {errors.start && (
                       <p className="mt-1 text-sm text-red-600">{errors.start.message}</p>
@@ -304,21 +304,21 @@ const EventModal: React.FC<EventModalProps> = ({
                     <label className="form-label">
                       End {isAllDay ? 'Date' : 'Date & Time'} *
                     </label>
-                    <input
-                      {...register('end', { 
-                        required: 'End time is required',
-                        setValueAs: (value) => {
-                          if (!value) return new Date();
-                          return new Date(value);
-                        }
-                      })}
-                      type={isAllDay ? 'date' : 'datetime-local'}
-                      className="form-input"
-                      defaultValue={formatDateForInput(watch('end'), isAllDay)}
-                      onChange={(e) => {
-                        const newDate = e.target.value ? new Date(e.target.value) : new Date();
-                        setValue('end', newDate, { shouldValidate: true });
-                      }}
+                    <Controller
+                      name="end"
+                      control={control}
+                      rules={{ required: 'End time is required' }}
+                      render={({ field }) => (
+                        <input
+                          type={isAllDay ? 'date' : 'datetime-local'}
+                          className="form-input"
+                          value={formatDateForInput(field.value, isAllDay)}
+                          onChange={(e) => {
+                            const newDate = e.target.value ? new Date(e.target.value) : new Date();
+                            field.onChange(newDate);
+                          }}
+                        />
+                      )}
                     />
                     {errors.end && (
                       <p className="mt-1 text-sm text-red-600">{errors.end.message}</p>

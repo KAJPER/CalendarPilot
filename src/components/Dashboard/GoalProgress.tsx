@@ -8,12 +8,19 @@ import type { Goal, AISuggestion, CalendarEvent } from '@/types';
 
 interface GoalProgressProps {
   className?: string;
+  goals?: Goal[];
+  setGoals?: (goals: Goal[]) => void;
+  events?: CalendarEvent[];
 }
 
-const GoalProgress: React.FC<GoalProgressProps> = ({ className = '' }) => {
+const GoalProgress: React.FC<GoalProgressProps> = ({ className = '', goals: propGoals, setGoals: propSetGoals, events }) => {
   const { t, language } = useLanguage();
   const { user } = useAuth();
-  const [goals, setGoals] = useState<Goal[]>([]);
+  const [internalGoals, setInternalGoals] = useState<Goal[]>([]);
+  
+  // Use props if provided, otherwise use internal state
+  const goals = propGoals || internalGoals;
+  const setGoals = propSetGoals || setInternalGoals;
   const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
   const [isGoalModalOpen, setIsGoalModalOpen] = useState(false);
   const [selectedGoal, setSelectedGoal] = useState<Goal | null>(null);
@@ -58,25 +65,28 @@ const GoalProgress: React.FC<GoalProgressProps> = ({ className = '' }) => {
         }
       }
 
-      // Load events for AI suggestions
-      const eventsStorageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
-      const savedEvents = localStorage.getItem(eventsStorageKey);
-      let loadedEvents: CalendarEvent[] = [];
+      // Use events from props if available, otherwise load from localStorage
+      let loadedEvents: CalendarEvent[] = events || [];
       
-      if (savedEvents) {
-        try {
-          const parsedEvents = JSON.parse(savedEvents);
-          if (Array.isArray(parsedEvents)) {
-            loadedEvents = parsedEvents.map((event: any) => ({
-              ...event,
-              start: new Date(event.start),
-              end: new Date(event.end),
-              createdAt: new Date(event.createdAt),
-              updatedAt: new Date(event.updatedAt),
-            }));
+      if (!events || events.length === 0) {
+        const eventsStorageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
+        const savedEvents = localStorage.getItem(eventsStorageKey);
+        
+        if (savedEvents) {
+          try {
+            const parsedEvents = JSON.parse(savedEvents);
+            if (Array.isArray(parsedEvents)) {
+              loadedEvents = parsedEvents.map((event: any) => ({
+                ...event,
+                start: new Date(event.start),
+                end: new Date(event.end),
+                createdAt: new Date(event.createdAt),
+                updatedAt: new Date(event.updatedAt),
+              }));
+            }
+          } catch (parseError) {
+            console.error('Error parsing events:', parseError);
           }
-        } catch (parseError) {
-          console.error('Error parsing events:', parseError);
         }
       }
 

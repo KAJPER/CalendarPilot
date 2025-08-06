@@ -6,7 +6,81 @@ import ChatInput from './ChatInput';
 import VoiceInput from './VoiceInput';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
-import type { ChatMessage } from '@/types';
+import type { ChatMessage, CalendarEvent } from '@/types';
+
+// Helper function to map frontend priority to backend priority
+const mapPriorityToAPI = (priority: string): string => {
+  switch (priority) {
+    case 'p1': return 'URGENT';
+    case 'p2': return 'HIGH';
+    case 'p3': return 'MEDIUM';
+    case 'p4': return 'LOW';
+    case 'p5': return 'LOW';
+    default: return 'MEDIUM';
+  }
+};
+
+// Function to save event to API
+const saveEventToAPI = async (event: CalendarEvent): Promise<void> => {
+  const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+  const token = localStorage.getItem('calendarpilot-token');
+  
+  if (!token) {
+    throw new Error('No authentication token found');
+  }
+  
+  // Validate dates
+  if (!(event.start instanceof Date) || isNaN(event.start.getTime())) {
+    throw new Error('Invalid start date');
+  }
+  if (!(event.end instanceof Date) || isNaN(event.end.getTime())) {
+    throw new Error('Invalid end date');
+  }
+  if (event.end <= event.start) {
+    throw new Error('End time must be after start time');
+  }
+
+  const eventData = {
+    title: event.title?.trim() || '',
+    description: (event.description || '').trim(),
+    startTime: event.start.toISOString(),
+    endTime: event.end.toISOString(),
+    priority: mapPriorityToAPI(event.priority),
+    location: (event.location || '').trim(),
+    isAllDay: Boolean(event.isAllDay),
+  };
+  
+  // Additional validation
+  if (!eventData.title) {
+    throw new Error('Event title is required');
+  }
+  
+  console.log('saveEventToAPI: Sending data:', eventData);
+  
+  const response = await fetch(`${API_URL}/events`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(eventData),
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    console.error('saveEventToAPI: API Error Response:', error);
+    throw new Error(error.message || `API Error: ${response.status}`);
+  }
+  
+  const result = await response.json();
+  if (!result.success) {
+    console.error('saveEventToAPI: API returned error:', result);
+    throw new Error(result.message || 'Failed to save event');
+  }
+  
+  console.log('saveEventToAPI: Success:', result.data);
+  return result.data;
+};
 
 interface ChatWindowProps {
   isOpen: boolean;
@@ -126,19 +200,28 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
           // Log the event data for debugging
           console.log('Creating event from AI:', eventData);
           
-          const newEvent = {
+          const newEvent: CalendarEvent = {
             id: Date.now().toString(),
             title: eventData.title || 'Nowe wydarzenie',
             description: eventData.description || '',
             start: eventData.startTime ? new Date(eventData.startTime) : new Date(),
             end: eventData.endTime ? new Date(eventData.endTime) : new Date(),
-            priority: eventData.priority || 'p3',
-            category: 'Personal',
+            priority: (eventData.priority as any) || 'p3', // Cast to fix type issue
+            category: eventData.category || 'Personal',
             location: eventData.location || '',
             isAllDay: eventData.isAllDay || false,
             createdAt: new Date(),
             updatedAt: new Date(),
           };
+          
+          // Validate the created event
+          if (!newEvent.title.trim()) {
+            throw new Error('Event title cannot be empty');
+          }
+          if (newEvent.end <= newEvent.start) {
+            // Fix end time if it's not after start time
+            newEvent.end = new Date(newEvent.start.getTime() + 30 * 60 * 1000); // Add 30 minutes
+          }
           
           console.log('ChatWindow: eventData received:', eventData);
           console.log('ChatWindow: eventData.startTime:', eventData.startTime);
@@ -146,52 +229,87 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
           
           console.log('Final event object:', newEvent);
 
-          // Add event to localStorage
+          // Save event to API (database)
           try {
+            await saveEventToAPI(newEvent);
+            console.log('Event saved to API successfully');
+            
+            // Also save to localStorage as backup
             const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
             const savedEvents = localStorage.getItem(storageKey);
             const events = savedEvents ? JSON.parse(savedEvents) : [];
-            console.log('Current events before adding:', events);
-            
             events.push(newEvent);
-            console.log('Events after adding new event:', events);
-            
             localStorage.setItem(storageKey, JSON.stringify(events));
-            console.log('Event saved to localStorage');
             
             // Notify calendar to refresh
             window.dispatchEvent(new CustomEvent('events-updated'));
             console.log('Dispatched events-updated event');
             
             // Create confirmation message for event creation
+            // Use the AI's response content if available, otherwise create a confirmation message
+            const confirmationContent = result.data.content || 
+              (language === 'pl' 
+                ? `✅ Dodałem wydarzenie "${newEvent.title}" do Twojego kalendarza!${newEvent.location ? ` w ${newEvent.location}` : ''}`
+                : `✅ Added event "${newEvent.title}" to your calendar!${newEvent.location ? ` at ${newEvent.location}` : ''}`);
+            
             aiResponse = {
               id: (Date.now() + 1).toString(),
-              content: result.data.content || `✅ Dodałem wydarzenie "${newEvent.title}" do Twojego kalendarza!`,
+              content: confirmationContent,
               role: 'assistant' as const,
               timestamp: new Date(),
               type: 'event_confirmation'
             };
           } catch (error) {
             console.error('Error saving event:', error);
-            aiResponse = {
-              id: (Date.now() + 1).toString(),
-              content: '❌ Wystąpił błąd podczas dodawania wydarzenia.',
-              role: 'assistant' as const,
-              timestamp: new Date(),
-              type: 'error'
-            };
+            console.error('Error details:', error instanceof Error ? error.message : error);
+            // Still save to localStorage as fallback
+            try {
+              const storageKey = user ? `calendarpilot-events-${user.id}` : 'calendarpilot-events';
+              const savedEvents = localStorage.getItem(storageKey);
+              const events = savedEvents ? JSON.parse(savedEvents) : [];
+              events.push(newEvent);
+              localStorage.setItem(storageKey, JSON.stringify(events));
+              
+              window.dispatchEvent(new CustomEvent('events-updated'));
+              
+              const fallbackContent = language === 'pl' 
+                ? `✅ Dodałem wydarzenie "${newEvent.title}" do Twojego kalendarza!${newEvent.location ? ` w ${newEvent.location}` : ''} (Zapisane lokalnie)`
+                : `✅ Added event "${newEvent.title}" to your calendar!${newEvent.location ? ` at ${newEvent.location}` : ''} (Saved locally)`;
+              
+              aiResponse = {
+                id: (Date.now() + 1).toString(),
+                content: fallbackContent,
+                role: 'assistant' as const,
+                timestamp: new Date(),
+                type: 'event_confirmation'
+              };
+            } catch (localError) {
+              console.error('Error saving to localStorage:', localError);
+              const errorContent = language === 'pl' 
+                ? `❌ Wystąpił błąd podczas dodawania wydarzenia: ${error instanceof Error ? error.message : 'Nieznany błąd'}`
+                : `❌ Error adding event: ${error instanceof Error ? error.message : 'Unknown error'}`;
+              
+              aiResponse = {
+                id: (Date.now() + 1).toString(),
+                content: errorContent,
+                role: 'assistant' as const,
+                timestamp: new Date(),
+                type: 'error'
+              };
+            }
           }
         } else {
           // Regular AI response
           aiResponse = {
-            id: result.data.id.toString(),
-            content: result.data.content,
+            id: (result.data.id || Date.now()).toString(),
+            content: result.data.content || (language === 'pl' ? 'Przepraszam, nie mogę przetworzyć tej wiadomości.' : 'Sorry, I cannot process this message.'),
             role: 'assistant' as const,
-            timestamp: new Date(result.data.timestamp),
+            timestamp: result.data.timestamp ? new Date(result.data.timestamp) : new Date(),
             type: result.data.type || 'text'
           };
         }
 
+        console.log('ChatWindow: About to add AI response to messages:', aiResponse);
         setMessages(prev => [...prev, aiResponse]);
         
         if (result.data.conversationId) {

@@ -1,84 +1,31 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Sparkles, Clock, Calendar, TrendingUp, CheckCircle, AlertTriangle, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { AISuggestion } from '@/types';
+import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { AISuggestion, CalendarEvent, Goal } from '@/types';
 
 interface SuggestionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuggestionApplied: (suggestionId: string) => void;
+  events?: CalendarEvent[];
+  goals?: Goal[];
 }
-
-// Sample AI suggestions
-const sampleSuggestions: AISuggestion[] = [
-  {
-    id: '1',
-    type: 'schedule_optimization',
-    title: 'Optimize Tuesday Schedule',
-    description: 'You have 4 back-to-back meetings on Tuesday. I can reschedule one to Wednesday to give you breathing room.',
-    action: 'Reschedule "Marketing Review" to Wednesday 2:00 PM',
-    confidence: 92,
-    data: {
-      currentMeeting: 'Marketing Review',
-      currentTime: 'Tuesday 3:00 PM',
-      suggestedTime: 'Wednesday 2:00 PM',
-      impact: 'Adds 30-minute buffer between meetings',
-    },
-    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 hours ago
-  },
-  {
-    id: '2',
-    type: 'time_blocking',
-    title: 'Schedule Focus Time',
-    description: 'Based on your productivity patterns, you work best on deep tasks between 9-11 AM. I can block this time for focused work.',
-    action: 'Block 9:00-11:00 AM daily for focused work',
-    confidence: 88,
-    data: {
-      timeSlot: '9:00-11:00 AM',
-      frequency: 'Daily',
-      productivity: 'Peak focus hours based on your patterns',
-    },
-    createdAt: new Date(Date.now() - 4 * 60 * 60 * 1000), // 4 hours ago
-  },
-  {
-    id: '3',
-    type: 'conflict_resolution',
-    title: 'Resolve Meeting Conflict',
-    description: 'You have overlapping meetings on Friday: "Team Standup" and "Client Call" both at 10:00 AM.',
-    action: 'Move "Team Standup" to 9:30 AM',
-    confidence: 96,
-    data: {
-      conflictingMeetings: ['Team Standup', 'Client Call'],
-      conflictTime: 'Friday 10:00 AM',
-      resolution: 'Move Team Standup to 9:30 AM',
-      impact: 'Resolves overlap and maintains both meetings',
-    },
-    createdAt: new Date(Date.now() - 1 * 60 * 60 * 1000), // 1 hour ago
-  },
-  {
-    id: '4',
-    type: 'event_creation',
-    title: 'Prep Time for Important Meeting',
-    description: 'You have "Board Presentation" tomorrow at 2:00 PM. I suggest adding 30 minutes of prep time before.',
-    action: 'Add "Board Presentation Prep" at 1:30 PM',
-    confidence: 85,
-    data: {
-      mainEvent: 'Board Presentation',
-      mainEventTime: 'Tomorrow 2:00 PM',
-      prepTime: '30 minutes',
-      suggestedPrepTime: 'Tomorrow 1:30 PM',
-    },
-    createdAt: new Date(Date.now() - 30 * 60 * 1000), // 30 minutes ago
-  },
-];
 
 const SuggestionModal: React.FC<SuggestionModalProps> = ({
   isOpen,
   onClose,
   onSuggestionApplied,
+  events = [],
+  goals = [],
 }) => {
   const [appliedSuggestions, setAppliedSuggestions] = useState<Set<string>>(new Set());
   const [dismissedSuggestions, setDismissedSuggestions] = useState<Set<string>>(new Set());
+  const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const { user } = useAuth();
+  const { language } = useLanguage();
 
   const getSuggestionIcon = (type: AISuggestion['type']) => {
     switch (type) {
@@ -129,21 +76,213 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
     }
   };
 
-  const handleApplySuggestion = (suggestion: AISuggestion) => {
-    setAppliedSuggestions(prev => new Set([...prev, suggestion.id]));
-    onSuggestionApplied(suggestion.id);
-    
-    // Simulate API call delay
-    setTimeout(() => {
-      // Show success feedback
-    }, 500);
+  const handleApplySuggestion = async (suggestion: AISuggestion) => {
+    try {
+      const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+      
+      if (user) {
+        const token = localStorage.getItem('calendarpilot-token');
+        if (token) {
+          await fetch(`${API_URL}/ai/suggestions/${suggestion.id}/apply`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+          });
+        }
+      }
+
+      setAppliedSuggestions(prev => new Set([...prev, suggestion.id]));
+      onSuggestionApplied(suggestion.id);
+      
+    } catch (error) {
+      console.error('Error applying suggestion:', error);
+    }
   };
 
-  const handleDismissSuggestion = (suggestionId: string) => {
-    setDismissedSuggestions(prev => new Set([...prev, suggestionId]));
+  const handleDismissSuggestion = async (suggestionId: string) => {
+    try {
+      const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+      
+      if (user) {
+        const token = localStorage.getItem('calendarpilot-token');
+        if (token) {
+          await fetch(`${API_URL}/ai/suggestions/${suggestionId}/dismiss`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+          });
+        }
+      }
+
+      setDismissedSuggestions(prev => new Set([...prev, suggestionId]));
+      
+    } catch (error) {
+      console.error('Error dismissing suggestion:', error);
+    }
   };
 
-  const visibleSuggestions = sampleSuggestions.filter(
+  useEffect(() => {
+    if (isOpen && (events.length > 0 || goals.length > 0)) {
+      generateSuggestions();
+    }
+  }, [isOpen, events, goals]);
+
+  const generateSuggestions = async () => {
+    setIsLoading(true);
+    try {
+      const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+      
+      if (user) {
+        try {
+          const token = localStorage.getItem('calendarpilot-token');
+          if (token) {
+            const response = await fetch(`${API_URL}/ai/suggestions`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                events: events.map(event => ({
+                  id: event.id,
+                  title: event.title,
+                  start: event.start,
+                  end: event.end,
+                  priority: event.priority,
+                  category: event.category
+                })),
+                goals: goals.map(goal => ({
+                  id: goal.id,
+                  title: goal.title,
+                  target: goal.target,
+                  current: goal.current,
+                  deadline: goal.deadline,
+                  priority: goal.priority,
+                  category: goal.category
+                })),
+                language
+              }),
+            });
+
+            if (response.ok) {
+              const result = await response.json();
+              if (result.success && result.data.suggestions) {
+                setSuggestions(result.data.suggestions);
+                return;
+              }
+            }
+          }
+        } catch (apiError) {
+          console.error('Error generating AI suggestions from API:', apiError);
+        }
+      }
+      
+      // Fallback to client-side suggestion generation
+      const clientSuggestions = generateClientSideSuggestions();
+      setSuggestions(clientSuggestions);
+      
+    } catch (error) {
+      console.error('Error generating suggestions:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const generateClientSideSuggestions = (): AISuggestion[] => {
+    const suggestions: AISuggestion[] = [];
+    const now = new Date();
+
+    // Time-based suggestions
+    const upcomingEvents = events.filter(event => 
+      new Date(event.start) > now && 
+      new Date(event.start) < new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+    );
+
+    const highPriorityEvents = events.filter(event => 
+      event.priority === 'p1' || event.priority === 'p2'
+    );
+
+    // Schedule optimization suggestions
+    if (upcomingEvents.length > 5) {
+      suggestions.push({
+        id: `sched_opt_${Date.now()}`,
+        type: 'schedule_optimization',
+        title: language === 'pl' ? 'Zoptymalizuj swój harmonogram' : 'Optimize your schedule',
+        description: language === 'pl' 
+          ? `Masz ${upcomingEvents.length} nadchodzących wydarzeń w tym tygodniu. Rozważ reorganizację dla lepszego balansu.`
+          : `You have ${upcomingEvents.length} upcoming events this week. Consider reorganizing for better balance.`,
+        action: language === 'pl' ? 'Sprawdź optymalizację' : 'Review optimization',
+        confidence: 80,
+        data: { eventCount: upcomingEvents.length },
+        createdAt: now
+      });
+    }
+
+    // High priority focus suggestions
+    if (highPriorityEvents.length > 0) {
+      suggestions.push({
+        id: `priority_focus_${Date.now()}`,
+        type: 'time_blocking',
+        title: language === 'pl' ? 'Skoncentruj się na priorytetach' : 'Focus on priorities',
+        description: language === 'pl'
+          ? `Masz ${highPriorityEvents.length} zadań o wysokim priorytecie. Zarezerwuj dedykowany czas na ich wykonanie.`
+          : `You have ${highPriorityEvents.length} high-priority tasks. Block dedicated time for them.`,
+        action: language === 'pl' ? 'Zaplanuj bloki czasowe' : 'Schedule time blocks',
+        confidence: 90,
+        data: { highPriorityCount: highPriorityEvents.length },
+        createdAt: now
+      });
+    }
+
+    // Goal-based suggestions
+    const overdueGoals = goals.filter(goal => 
+      new Date(goal.deadline) < now && goal.current < goal.target
+    );
+
+    const nearDeadlineGoals = goals.filter(goal => {
+      const deadline = new Date(goal.deadline);
+      const daysUntil = (deadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+      return daysUntil > 0 && daysUntil <= 7 && goal.current < goal.target;
+    });
+
+    if (overdueGoals.length > 0) {
+      suggestions.push({
+        id: `overdue_goals_${Date.now()}`,
+        type: 'event_creation',
+        title: language === 'pl' ? 'Cele przeterminowane' : 'Overdue goals',
+        description: language === 'pl'
+          ? `Masz ${overdueGoals.length} przeterminowanych celów. Stwórz plan odzyskania kontroli.`
+          : `You have ${overdueGoals.length} overdue goals. Create a recovery plan.`,
+        action: language === 'pl' ? 'Zaplanuj działania' : 'Schedule actions',
+        confidence: 95,
+        data: { overdueGoals: overdueGoals.map(g => g.title) },
+        createdAt: now
+      });
+    }
+
+    if (nearDeadlineGoals.length > 0) {
+      suggestions.push({
+        id: `deadline_goals_${Date.now()}`,
+        type: 'event_creation',
+        title: language === 'pl' ? 'Cele zbliżają się do terminu' : 'Goals approaching deadline',
+        description: language === 'pl'
+          ? `${nearDeadlineGoals.length} celów ma termin w tym tygodniu. Zaplanuj intensywną pracę.`
+          : `${nearDeadlineGoals.length} goals are due this week. Schedule intensive work sessions.`,
+        action: language === 'pl' ? 'Zaplanuj sesje pracy' : 'Schedule work sessions',
+        confidence: 85,
+        data: { nearDeadlineGoals: nearDeadlineGoals.map(g => g.title) },
+        createdAt: now
+      });
+    }
+
+    return suggestions;
+  };
+
+  const visibleSuggestions = suggestions.filter(
     suggestion => !dismissedSuggestions.has(suggestion.id)
   );
 
@@ -192,7 +331,12 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
 
               {/* Content */}
               <div className="p-6 max-h-[60vh] overflow-y-auto">
-                {visibleSuggestions.length === 0 ? (
+                {isLoading ? (
+                  <div className="text-center py-12">
+                    <div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4"></div>
+                    <p className="text-gray-500">Generating AI suggestions...</p>
+                  </div>
+                ) : visibleSuggestions.length === 0 ? (
                   <div className="text-center py-12">
                     <Sparkles className="h-12 w-12 text-gray-400 mx-auto mb-4" />
                     <h3 className="text-lg font-semibold text-gray-600 mb-2">No suggestions right now</h3>
@@ -219,7 +363,7 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
                           <div className="absolute top-4 right-4">
                             <div className="flex items-center space-x-2 px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm font-medium">
                               <CheckCircle className="h-4 w-4" />
-                              <span>Applied</span>
+                              <span>{language === 'pl' ? 'Zastosowano' : 'Applied'}</span>
                             </div>
                           </div>
                         )}
@@ -251,7 +395,7 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
                             {/* Action Preview */}
                             <div className="bg-gray-50 p-3 rounded-lg mb-4">
                               <div className="flex items-center space-x-2 mb-2">
-                                <span className="text-sm font-medium text-gray-700">Suggested Action:</span>
+                                <span className="text-sm font-medium text-gray-700">{language === 'pl' ? 'Sugerowane działanie:' : 'Suggested Action:'}</span>
                               </div>
                               <p className="text-sm text-gray-800 font-medium">{suggestion.action}</p>
                             </div>
@@ -261,7 +405,7 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
                               <div className="text-sm text-gray-600 mb-4">
                                 <details className="group">
                                   <summary className="cursor-pointer hover:text-gray-800 font-medium">
-                                    View details
+                                    {language === 'pl' ? 'Zobacz szczegóły' : 'View details'}
                                   </summary>
                                   <div className="mt-2 pl-4 border-l-2 border-gray-200 space-y-1">
                                     {Object.entries(suggestion.data).map(([key, value]) => (
@@ -286,13 +430,13 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
                                   onClick={() => handleApplySuggestion(suggestion)}
                                   className="btn-primary"
                                 >
-                                  Apply Suggestion
+                                  {language === 'pl' ? 'Zastosuj sugestię' : 'Apply Suggestion'}
                                 </motion.button>
                                 <button
                                   onClick={() => handleDismissSuggestion(suggestion.id)}
                                   className="btn-ghost text-gray-600"
                                 >
-                                  Dismiss
+                                  {language === 'pl' ? 'Odrzuć' : 'Dismiss'}
                                 </button>
                               </div>
                             )}

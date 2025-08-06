@@ -1,5 +1,16 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 
+// Simple function to check if JWT token is expired
+const isTokenExpired = (token: string): boolean => {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1]));
+    const currentTime = Date.now() / 1000;
+    return payload.exp < currentTime;
+  } catch (error) {
+    return true; // If we can't decode it, consider it expired
+  }
+};
+
 export interface User {
   id: string;
   email: string;
@@ -55,9 +66,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       const token = localStorage.getItem('calendarpilot-token');
       if (!token) {
+        console.log('No token found, user not authenticated');
         setLoading(false);
         return;
       }
+
+      // Check if token is expired before making API call
+      if (isTokenExpired(token)) {
+        console.log('Token is expired, removing from storage');
+        localStorage.removeItem('calendarpilot-token');
+        localStorage.removeItem('calendarpilot-refresh-token');
+        setLoading(false);
+        return;
+      }
+
+      console.log('Checking auth status with token:', token.substring(0, 20) + '...');
 
       const response = await fetch(`${API_URL}/auth/me`, {
         headers: {
@@ -66,21 +89,41 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         },
       });
 
+      console.log('Auth check response status:', response.status);
+
       if (response.ok) {
         const result = await response.json();
-        if (result.success) {
-          setUser(result.data.user);
+        console.log('Auth check result:', result);
+        
+        if (result.success && result.data) {
+          // Extract user from nested data structure
+          const userData = result.data.id ? result.data : result.data.user;
+          setUser(userData);
+          console.log('User authenticated successfully:', userData.email);
         } else {
-          // Token is invalid
+          console.log('Invalid response structure:', result);
           localStorage.removeItem('calendarpilot-token');
           localStorage.removeItem('calendarpilot-refresh-token');
         }
       } else if (response.status === 401) {
-        // Try to refresh token
+        console.log('Token expired, trying to refresh...');
         await tryRefreshToken();
+      } else {
+        console.log('Auth check failed with status:', response.status);
+        localStorage.removeItem('calendarpilot-token');
+        localStorage.removeItem('calendarpilot-refresh-token');
       }
     } catch (error) {
       console.error('Auth check error:', error);
+      
+      // If it's a network error, don't clear tokens - just set loading to false
+      if (error instanceof TypeError && error.message.includes('fetch')) {
+        console.log('Network error during auth check, keeping tokens');
+        setLoading(false);
+        return;
+      }
+      
+      // For other errors, clear tokens
       localStorage.removeItem('calendarpilot-token');
       localStorage.removeItem('calendarpilot-refresh-token');
     } finally {
@@ -138,9 +181,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       if (result.success) {
+        console.log('Login successful, storing token and user data');
         localStorage.setItem('calendarpilot-token', result.data.token);
-        localStorage.setItem('calendarpilot-refresh-token', result.data.refreshToken);
+        
+        // Only store refresh token if it exists
+        if (result.data.refreshToken) {
+          localStorage.setItem('calendarpilot-refresh-token', result.data.refreshToken);
+        }
+        
         setUser(result.data.user);
+        console.log('User logged in:', result.data.user.email);
       } else {
         throw new Error(result.message || 'Błąd logowania');
       }
@@ -172,9 +222,16 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       if (result.success) {
+        console.log('Registration successful, storing token and user data');
         localStorage.setItem('calendarpilot-token', result.data.token);
-        localStorage.setItem('calendarpilot-refresh-token', result.data.refreshToken);
+        
+        // Only store refresh token if it exists
+        if (result.data.refreshToken) {
+          localStorage.setItem('calendarpilot-refresh-token', result.data.refreshToken);
+        }
+        
         setUser(result.data.user);
+        console.log('User registered:', result.data.user.email);
       } else {
         throw new Error(result.message || 'Błąd rejestracji');
       }
