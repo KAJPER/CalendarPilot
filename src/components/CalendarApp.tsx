@@ -29,16 +29,23 @@ function CalendarApp() {
   useEffect(() => {
     loadEventsAndGoals();
     
-    // Listen for events-updated from AI chat
+    // Listen for events-updated and goals-updated from AI chat
     const handleEventsUpdate = () => {
       console.log('CalendarApp: Received events-updated event, reloading...');
       loadEventsAndGoals();
     };
     
+    const handleGoalsUpdate = () => {
+      console.log('CalendarApp: Received goals-updated event, reloading...');
+      loadEventsAndGoals();
+    };
+    
     window.addEventListener('events-updated', handleEventsUpdate);
+    window.addEventListener('goals-updated', handleGoalsUpdate);
     
     return () => {
       window.removeEventListener('events-updated', handleEventsUpdate);
+      window.removeEventListener('goals-updated', handleGoalsUpdate);
     };
   }, [user]);
 
@@ -172,6 +179,10 @@ function CalendarApp() {
       }
 
       // Set final data
+      console.log('CalendarApp: Setting final events:', loadedEvents.length);
+      console.log('CalendarApp: Setting final goals:', loadedGoals.length);
+      console.log('CalendarApp: User authenticated:', !!user);
+      console.log('CalendarApp: User ID:', user?.id);
       setEvents(loadedEvents);
       setGoals(loadedGoals);
       
@@ -282,7 +293,7 @@ function CalendarApp() {
               </div>
 
               {/* Stats Widget */}
-              <StatsWidget />
+              <StatsWidget events={events} />
 
               {/* Goal Progress */}
               <GoalProgress goals={goals} setGoals={setGoals} events={events} />
@@ -328,6 +339,11 @@ function CalendarApp() {
             currentView={currentView} 
             events={events}
             setEvents={setEvents}
+            onViewChange={setCurrentView}
+            onDateChange={(date) => {
+              console.log('CalendarApp: Date changed to:', date);
+              // Can add additional logic here if needed
+            }}
           />
         </main>
       </div>

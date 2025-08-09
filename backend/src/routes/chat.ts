@@ -330,12 +330,21 @@ Obecne wydarzenia użytkownika:${currentEventsContext}
 
 Twoje możliwości:
 1. Odpowiadanie na pytania o kalendarz i wydarzenia
-2. Sugerowanie tworzenia nowych wydarzeń
+2. Tworzenie nowych wydarzeń i celów
 3. Analiza harmonogramu użytkownika
 4. Udzielanie porad dotyczących produktywności
-5. Parsowanie próśb o utworzenie wydarzeń
+5. Zarządzanie celami długoterminowymi
 
-Jeśli użytkownik chce utworzyć wydarzenie (słowa kluczowe: "dodaj", "stwórz", "zaplanuj", "spotkanie", "wydarzenie"), użyj funkcji create_event.
+FUNKCJE DO WYKORZYSTANIA:
+- Jeśli użytkownik chce utworzyć WYDARZENIE (słowa kluczowe: "dodaj", "stwórz", "zaplanuj", "spotkanie", "wydarzenie", "wizyta"), użyj funkcji create_event.
+- Jeśli użytkownik chce utworzyć CEL (słowa kluczowe: "cel", "target", "chcę osiągnąć", "chcę się nauczyć", "chcę przeczytać", "plan na", "do końca miesiąca/tygodnia/roku"), użyj funkcji create_goal.
+
+PRZYKŁADY:
+- "Dodaj spotkanie jutro o 15:00" → create_event
+- "Zaplanuj wizytę u lekarza" → create_event  
+- "Chcę przeczytać 10 książek do końca roku" → create_goal
+- "Mój cel to schudnąć 5 kg" → create_goal
+- "Chcę się nauczyć programowania przez 20 godzin" → create_goal
 
 Odpowiadaj w języku polskim, bądź pomocny i naturalny. Używaj emotikonów oszczędnie.
 
@@ -369,6 +378,28 @@ Aktualna data i czas: ${new Date().toLocaleString('pl-PL')}`;
               },
               required: ['title']
             }
+          },
+          {
+            name: 'create_goal',
+            description: 'Create a new goal based on user request for tracking progress towards objectives',
+            parameters: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', description: 'Goal title' },
+                description: { type: 'string', description: 'Goal description' },
+                target: { type: 'number', description: 'Target value to achieve' },
+                current: { type: 'number', description: 'Current progress value', default: 0 },
+                unit: { type: 'string', description: 'Unit of measurement (e.g., godziny, dni, strony, km)' },
+                deadline: { type: 'string', description: 'Deadline in ISO format' },
+                priority: { 
+                  type: 'string', 
+                  enum: ['p1', 'p2', 'p3', 'p4', 'p5'],
+                  description: 'Goal priority (p1=highest, p5=lowest)' 
+                },
+                category: { type: 'string', description: 'Goal category (e.g., Edukacja, Zdrowie, Praca)' }
+              },
+              required: ['title', 'target', 'unit', 'deadline']
+            }
           }
         ];
 
@@ -384,20 +415,37 @@ Aktualna data i czas: ${new Date().toLocaleString('pl-PL')}`;
         const assistantMessage = response.choices[0]?.message;
         
         if (assistantMessage?.function_call) {
-          // Handle event creation
           const functionArgs = JSON.parse(assistantMessage.function_call.arguments);
-          responseContent = `Utworzyłem wydarzenie "${functionArgs.title}"${functionArgs.location ? ` w ${functionArgs.location}` : ''}. Możesz zobaczyć je w swoim kalendarzu.`;
-          responseType = 'event_creation';
-          responseMetadata = {
-            confidence: 0.95,
-            intent: 'create_event',
-            eventData: {
-              ...functionArgs,
-              isEventCreation: true,
-              startTime: functionArgs.startTime ? new Date(functionArgs.startTime) : null,
-              endTime: functionArgs.endTime ? new Date(functionArgs.endTime) : null
-            }
-          };
+          
+          if (assistantMessage.function_call.name === 'create_event') {
+            // Handle event creation
+            responseContent = `Utworzyłem wydarzenie "${functionArgs.title}"${functionArgs.location ? ` w ${functionArgs.location}` : ''}. Możesz zobaczyć je w swoim kalendarzu.`;
+            responseType = 'event_creation';
+            responseMetadata = {
+              confidence: 0.95,
+              intent: 'create_event',
+              eventData: {
+                ...functionArgs,
+                isEventCreation: true,
+                startTime: functionArgs.startTime ? new Date(functionArgs.startTime) : null,
+                endTime: functionArgs.endTime ? new Date(functionArgs.endTime) : null
+              }
+            };
+          } else if (assistantMessage.function_call.name === 'create_goal') {
+            // Handle goal creation  
+            responseContent = `Utworzyłem cel "${functionArgs.title}" (${functionArgs.current}/${functionArgs.target} ${functionArgs.unit}). Można śledzić postępy w sekcji celów.`;
+            responseType = 'goal_creation';
+            responseMetadata = {
+              confidence: 0.95,
+              intent: 'create_goal',
+              goalData: {
+                ...functionArgs,
+                isGoalCreation: true,
+                deadline: functionArgs.deadline ? new Date(functionArgs.deadline) : null,
+                current: functionArgs.current || 0
+              }
+            };
+          }
         } else {
           // Regular chat response
           responseContent = assistantMessage?.content || 'Przepraszam, nie mogę przetworzyć tej wiadomości.';

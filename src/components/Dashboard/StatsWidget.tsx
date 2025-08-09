@@ -7,9 +7,10 @@ import type { DashboardStats, Priority, CalendarEvent } from '@/types';
 
 interface StatsWidgetProps {
   className?: string;
+  events?: CalendarEvent[];
 }
 
-const StatsWidget: React.FC<StatsWidgetProps> = ({ className = '' }) => {
+const StatsWidget: React.FC<StatsWidgetProps> = ({ className = '', events = [] }) => {
   const { t } = useLanguage();
   const [stats, setStats] = useState<DashboardStats>({
     totalEvents: 0,
@@ -25,22 +26,26 @@ const StatsWidget: React.FC<StatsWidgetProps> = ({ className = '' }) => {
     },
   });
 
-  // Calculate real stats from localStorage events
+  // Calculate real stats from passed events
   useEffect(() => {
     const calculateStats = () => {
       try {
-        const savedEvents = localStorage.getItem('calendarpilot-events');
-        if (!savedEvents) {
+        if (!events || events.length === 0) {
+          setStats({
+            totalEvents: 0,
+            completedTasks: 0,
+            upcomingDeadlines: 0,
+            weeklyProductivity: 0,
+            priorityBreakdown: {
+              p1: 0,
+              p2: 0,
+              p3: 0,
+              p4: 0,
+              p5: 0,
+            },
+          });
           return;
         }
-
-        const events: CalendarEvent[] = JSON.parse(savedEvents).map((event: any) => ({
-          ...event,
-          start: new Date(event.start),
-          end: new Date(event.end),
-          createdAt: new Date(event.createdAt),
-          updatedAt: new Date(event.updatedAt),
-        }));
 
         const now = new Date();
         const nextWeek = addDays(now, 7);
@@ -93,7 +98,7 @@ const StatsWidget: React.FC<StatsWidgetProps> = ({ className = '' }) => {
     return () => {
       window.removeEventListener('events-updated', handleEventsUpdate);
     };
-  }, []);
+  }, [events]);
   
   const priorityColors = {
     p1: { bg: 'bg-priority-p1-500', text: 'text-priority-p1-600', light: 'bg-priority-p1-100' },

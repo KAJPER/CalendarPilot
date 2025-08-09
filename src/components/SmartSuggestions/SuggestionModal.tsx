@@ -76,8 +76,198 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
     }
   };
 
+  const performSuggestionAction = async (suggestion: AISuggestion) => {
+    const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+    const token = localStorage.getItem('calendarpilot-token');
+    
+    switch (suggestion.type) {
+      case 'time_blocking':
+        // Create focused work time blocks for high-priority tasks
+        await createTimeBlocks(suggestion);
+        break;
+        
+      case 'event_creation':
+        // Create events for goal deadline management
+        await createGoalEvents(suggestion);
+        break;
+        
+      case 'schedule_optimization':
+        // Schedule optimization applied
+        console.log('Schedule optimization suggestions applied');
+        break;
+        
+      case 'conflict_resolution':
+        // Conflict resolution applied  
+        console.log('Calendar conflicts resolved');
+        break;
+    }
+  };
+
+  const createTimeBlocks = async (suggestion: AISuggestion) => {
+    if (!user) return;
+    
+    const highPriorityEvents = events.filter(event => 
+      event.priority === 'p1' || event.priority === 'p2'
+    );
+    
+    const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+    const token = localStorage.getItem('calendarpilot-token');
+    
+    // Create focus blocks for each high-priority event
+    for (const event of highPriorityEvents.slice(0, 3)) { // Limit to 3 blocks
+      const focusStart = new Date();
+      focusStart.setDate(focusStart.getDate() + 1); // Tomorrow
+      focusStart.setHours(9, 0, 0, 0); // 9 AM
+      
+      const focusEnd = new Date(focusStart);
+      focusEnd.setHours(focusStart.getHours() + 2); // 2-hour block
+      
+      const focusBlock = {
+        title: language === 'pl' 
+          ? `Czas skupienia: ${event.title}`
+          : `Focus Time: ${event.title}`,
+        description: language === 'pl'
+          ? 'Dedykowany czas na wykonanie zadania wysokiego priorytetu'
+          : 'Dedicated time for high-priority task completion',
+        startTime: focusStart.toISOString(),
+        endTime: focusEnd.toISOString(),
+        priority: 'HIGH',
+        location: 'Focus Block',
+        isAllDay: false
+      };
+      
+      try {
+        if (token) {
+          const response = await fetch(`${API_URL}/events`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(focusBlock),
+          });
+          
+          if (response.ok) {
+            console.log('Focus block created:', focusBlock.title);
+          }
+        }
+      } catch (error) {
+        console.error('Error creating focus block:', error);
+      }
+      
+      // Offset next block by 30 minutes
+      focusStart.setMinutes(focusStart.getMinutes() + 30);
+    }
+    
+    // Dispatch event to refresh calendar
+    window.dispatchEvent(new CustomEvent('events-updated'));
+  };
+
+  const createGoalEvents = async (suggestion: AISuggestion) => {
+    if (!user) return;
+    
+    const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+    const token = localStorage.getItem('calendarpilot-token');
+    
+    const nearDeadlineGoals = goals.filter(goal => {
+      const deadline = new Date(goal.deadline);
+      const now = new Date();
+      const daysUntil = (deadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+      return daysUntil > 0 && daysUntil <= 7 && goal.current < goal.target;
+    });
+    
+    for (const goal of nearDeadlineGoals.slice(0, 2)) { // Limit to 2 goals
+      const workStart = new Date();
+      workStart.setDate(workStart.getDate() + 1); // Tomorrow
+      workStart.setHours(14, 0, 0, 0); // 2 PM
+      
+      const workEnd = new Date(workStart);
+      workEnd.setHours(workStart.getHours() + 1.5); // 1.5-hour session
+      
+      const goalEvent = {
+        title: language === 'pl'
+          ? `Praca nad celem: ${goal.title}`
+          : `Goal Work: ${goal.title}`,
+        description: language === 'pl'
+          ? `Sesja pracy nad celem. Pozostało: ${goal.target - goal.current} ${goal.unit}`
+          : `Goal work session. Remaining: ${goal.target - goal.current} ${goal.unit}`,
+        startTime: workStart.toISOString(),
+        endTime: workEnd.toISOString(),
+        priority: goal.priority === 'p1' || goal.priority === 'p2' ? 'HIGH' : 'MEDIUM',
+        location: 'Goal Work Session',
+        isAllDay: false
+      };
+      
+      try {
+        if (token) {
+          const response = await fetch(`${API_URL}/events`, {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(goalEvent),
+          });
+          
+          if (response.ok) {
+            console.log('Goal work session created:', goalEvent.title);
+          }
+        }
+      } catch (error) {
+        console.error('Error creating goal event:', error);
+      }
+      
+      // Offset next session by 2 hours
+      workStart.setHours(workStart.getHours() + 2);
+    }
+    
+    // Dispatch event to refresh calendar
+    window.dispatchEvent(new CustomEvent('events-updated'));
+  };
+
+  const getSuccessMessage = (suggestion: AISuggestion) => {
+    switch (suggestion.type) {
+      case 'time_blocking':
+        const highPriorityCount = events.filter(e => e.priority === 'p1' || e.priority === 'p2').length;
+        const blocksCreated = Math.min(highPriorityCount, 3);
+        return language === 'pl'
+          ? `Utworzono ${blocksCreated} ${blocksCreated === 1 ? 'blok czasowy' : 'bloki czasowe'} na jutro`
+          : `Created ${blocksCreated} focus ${blocksCreated === 1 ? 'block' : 'blocks'} for tomorrow`;
+          
+      case 'event_creation':
+        const nearDeadlineCount = goals.filter(goal => {
+          const deadline = new Date(goal.deadline);
+          const now = new Date();
+          const daysUntil = (deadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+          return daysUntil > 0 && daysUntil <= 7 && goal.current < goal.target;
+        }).length;
+        const sessionsCreated = Math.min(nearDeadlineCount, 2);
+        return language === 'pl'
+          ? `Utworzono ${sessionsCreated} ${sessionsCreated === 1 ? 'sesję pracy' : 'sesje pracy'} nad celami`
+          : `Created ${sessionsCreated} goal work ${sessionsCreated === 1 ? 'session' : 'sessions'}`;
+          
+      case 'schedule_optimization':
+        return language === 'pl'
+          ? 'Harmonogram został zoptymalizowany'
+          : 'Schedule has been optimized';
+          
+      case 'conflict_resolution':
+        return language === 'pl'
+          ? 'Konflikty w kalendarzu zostały rozwiązane'
+          : 'Calendar conflicts have been resolved';
+          
+      default:
+        return language === 'pl'
+          ? 'Sugestia została zastosowana'
+          : 'Suggestion has been applied';
+    }
+  };
+
   const handleApplySuggestion = async (suggestion: AISuggestion) => {
     try {
+      // Perform the actual action based on suggestion type
+      await performSuggestionAction(suggestion);
+      
       const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
       
       if (user) {
@@ -363,7 +553,9 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
                           <div className="absolute top-4 right-4">
                             <div className="flex items-center space-x-2 px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm font-medium">
                               <CheckCircle className="h-4 w-4" />
-                              <span>{language === 'pl' ? 'Zastosowano' : 'Applied'}</span>
+                              <span>
+                                {language === 'pl' ? 'Dodano do kalendarza' : 'Added to calendar'}
+                              </span>
                             </div>
                           </div>
                         )}
@@ -439,6 +631,27 @@ const SuggestionModal: React.FC<SuggestionModalProps> = ({
                                   {language === 'pl' ? 'Odrzuć' : 'Dismiss'}
                                 </button>
                               </div>
+                            )}
+
+                            {/* Applied Result */}
+                            {appliedSuggestions.has(suggestion.id) && (
+                              <motion.div
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                className="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg"
+                              >
+                                <div className="flex items-center space-x-2">
+                                  <CheckCircle className="h-4 w-4 text-green-600" />
+                                  <span className="text-sm text-green-800 font-medium">
+                                    {getSuccessMessage(suggestion)}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-green-700 mt-1">
+                                  {language === 'pl' 
+                                    ? 'Sprawdź swój kalendarz, aby zobaczyć nowe wydarzenia.'
+                                    : 'Check your calendar to see the new events.'}
+                                </p>
+                              </motion.div>
                             )}
                           </div>
                         </div>

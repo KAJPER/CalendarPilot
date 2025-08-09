@@ -191,8 +191,8 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
       console.log('ChatWindow: Received API response:', result);
 
       if (result.success) {
-        // Handle event creation
-        console.log('ChatWindow: Checking for event creation - type:', result.data.type, 'metadata:', result.data.metadata);
+        // Handle event creation and goal creation
+        console.log('ChatWindow: Checking for event/goal creation - type:', result.data.type, 'metadata:', result.data.metadata);
         let aiResponse: ChatMessage;
         if (result.data.type === 'event_creation' && result.data.metadata?.eventData) {
           const eventData = result.data.metadata.eventData;
@@ -297,6 +297,96 @@ const ChatWindow: React.FC<ChatWindowProps> = ({
                 type: 'error'
               };
             }
+          }
+        } else if (result.data.type === 'goal_creation' && result.data.metadata?.goalData) {
+          // Handle goal creation
+          const goalData = result.data.metadata.goalData;
+          
+          console.log('Creating goal from AI:', goalData);
+          console.log('goalData.priority:', goalData.priority, 'type:', typeof goalData.priority);
+          
+          const newGoal = {
+            id: Date.now().toString(),
+            title: goalData.title || 'Nowy cel',
+            description: goalData.description || '',
+            target: goalData.target || 1,
+            current: goalData.current || 0,
+            unit: goalData.unit || 'jednostki',
+            deadline: goalData.deadline ? new Date(goalData.deadline) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // Default to 30 days from now
+            priority: goalData.priority && ['p1', 'p2', 'p3', 'p4', 'p5'].includes(goalData.priority) ? goalData.priority : 'p3',
+            category: goalData.category || 'Personal',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+          
+          // Save goal to API and localStorage
+          try {
+            const API_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+            const token = localStorage.getItem('calendarpilot-token');
+            
+            if (token) {
+              const response = await fetch(`${API_URL}/goals`, {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${token}`,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  title: newGoal.title,
+                  description: newGoal.description,
+                  target: newGoal.target,
+                  current: newGoal.current,
+                  unit: newGoal.unit,
+                  deadline: newGoal.deadline.toISOString(),
+                  priority: newGoal.priority, // Send p1, p2, p3, p4, p5 directly
+                  category: newGoal.category || 'Personal', // Ensure category is not empty
+                }),
+              });
+
+              if (response.ok) {
+                const result = await response.json();
+                console.log('Goal saved to API successfully:', result.data);
+              } else {
+                console.error('Goal API Error:', await response.json());
+              }
+            }
+            
+            // Also save to localStorage as backup
+            const storageKey = user ? `calendarpilot-goals-${user.id}` : 'calendarpilot-goals';
+            const savedGoals = localStorage.getItem(storageKey);
+            const goals = savedGoals ? JSON.parse(savedGoals) : [];
+            goals.push(newGoal);
+            localStorage.setItem(storageKey, JSON.stringify(goals));
+            
+            // Notify components to refresh
+            window.dispatchEvent(new CustomEvent('goals-updated'));
+            
+            // Create confirmation message for goal creation
+            const confirmationContent = result.data.content || 
+              (language === 'pl' 
+                ? `✅ Dodałem cel "${newGoal.title}" (${newGoal.current}/${newGoal.target} ${newGoal.unit}) z terminem ${newGoal.deadline.toLocaleDateString('pl-PL')}!`
+                : `✅ Added goal "${newGoal.title}" (${newGoal.current}/${newGoal.target} ${newGoal.unit}) with deadline ${newGoal.deadline.toLocaleDateString('en-US')}!`);
+            
+            aiResponse = {
+              id: (Date.now() + 1).toString(),
+              content: confirmationContent,
+              role: 'assistant' as const,
+              timestamp: new Date(),
+              type: 'goal_confirmation'
+            };
+          } catch (error) {
+            console.error('Error saving goal:', error);
+            const errorContent = language === 'pl' 
+              ? `❌ Wystąpił błąd podczas dodawania celu: ${error instanceof Error ? error.message : 'Nieznany błąd'}`
+              : `❌ Error adding goal: ${error instanceof Error ? error.message : 'Unknown error'}`;
+            
+            aiResponse = {
+              id: (Date.now() + 1).toString(),
+              content: errorContent,
+              role: 'assistant' as const,
+              timestamp: new Date(),
+              type: 'error'
+            };
           }
         } else {
           // Regular AI response

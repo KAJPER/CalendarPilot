@@ -36,8 +36,13 @@ const GoalProgress: React.FC<GoalProgressProps> = ({ className = '', goals: prop
 
   // Load goals and generate suggestions
   useEffect(() => {
+    if (propGoals && propGoals.length > 0) {
+      // If we have goals from props, don't need to load from localStorage
+      console.log('GoalProgress: Using goals from props:', propGoals.length);
+      return;
+    }
     loadData();
-  }, [user]);
+  }, [user, propGoals]);
 
   const loadData = async () => {
     try {

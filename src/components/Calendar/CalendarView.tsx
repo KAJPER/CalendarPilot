@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
-import { format, parse, startOfWeek, getDay, addHours } from 'date-fns';
+import { format, parse, startOfWeek, getDay, addHours, getMonth, getYear } from 'date-fns';
 import { ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon } from 'lucide-react';
 import EventCard from './EventCard';
 import EventModal from './EventModal';
@@ -16,9 +16,11 @@ interface CalendarViewProps {
   currentView: CalendarViewType;
   events: CalendarEvent[];
   setEvents: (events: CalendarEvent[]) => void;
+  onViewChange?: (view: CalendarViewType) => void;
+  onDateChange?: (date: Date) => void;
 }
 
-const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEvents }) => {
+const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEvents, onViewChange, onDateChange }) => {
   const { language } = useLanguage();
   const { user } = useAuth();
   
@@ -30,6 +32,62 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
   const safeEvents = Array.isArray(events) ? events : [];
   
   console.log('CalendarView events:', events, 'safeEvents:', safeEvents);
+
+  // Polish month names in nominative case (mianownik)
+  const polishMonthNames = [
+    'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
+    'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'
+  ];
+
+  // Polish abbreviated month names
+  const polishMonthNamesShort = [
+    'Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze',
+    'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru'
+  ];
+
+  // Polish day names
+  const polishDayNames = [
+    'Niedziela', 'Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota'
+  ];
+
+  // Polish abbreviated day names
+  const polishDayNamesShort = [
+    'Niedz', 'Pon', 'Wt', 'Śr', 'Czw', 'Pt', 'Sob'
+  ];
+
+  // Format date with proper Polish month names and day names
+  const formatPolishDate = (date: Date, pattern: string): string => {
+    if (language === 'pl') {
+      const monthIndex = getMonth(date);
+      const year = getYear(date);
+      const day = format(date, 'd');
+      const dayOfWeek = date.getDay(); // 0 = Sunday, 1 = Monday, etc.
+      
+      let result = pattern;
+      
+      // Handle day names
+      if (pattern.includes('eeee')) {
+        result = result.replace('eeee', polishDayNames[dayOfWeek]);
+      } else if (pattern.includes('eee')) {
+        result = result.replace('eee', polishDayNamesShort[dayOfWeek]);
+      }
+      
+      // Handle month names
+      if (pattern.includes('MMMM')) {
+        result = result.replace('MMMM', polishMonthNames[monthIndex]);
+      } else if (pattern.includes('MMM')) {
+        result = result.replace('MMM', polishMonthNamesShort[monthIndex]);
+      }
+      
+      result = result
+        .replace('yyyy', year.toString())
+        .replace('dd', day.padStart(2, '0'))
+        .replace('d', day);
+        
+      return result;
+    }
+    return format(date, pattern, { locale: language === 'pl' ? pl : enUS });
+  };
 
   // Map frontend priority to backend priority
   const mapPriorityToAPI = (priority: string): string => {
@@ -100,9 +158,18 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
   const localizer = useMemo(() => {
     const currentLocale = language === 'pl' ? pl : enUS;
     return dateFnsLocalizer({
-      format: (date: Date, formatStr: string, options?: any) => format(date, formatStr, { locale: currentLocale, ...options }),
+      format: (date: Date, formatStr: string, options?: any) => {
+        // Force 24-hour format for time patterns
+        if (formatStr.includes('h') || formatStr.includes('a') || formatStr.includes('A')) {
+          formatStr = formatStr.replace(/h+/g, 'HH').replace(/\s*[aA]/g, '');
+        }
+        return format(date, formatStr, { locale: currentLocale, ...options });
+      },
       parse: (dateStr: string, formatStr: string, options?: any) => parse(dateStr, formatStr, new Date(), { locale: currentLocale, ...options }),
-      startOfWeek: (date: Date) => startOfWeek(date, { locale: currentLocale }),
+      startOfWeek: (date: Date) => startOfWeek(date, { 
+        locale: currentLocale,
+        weekStartsOn: language === 'pl' ? 1 : 0 // 1 = Monday for Polish, 0 = Sunday for English
+      }),
       getDay,
       locales: {
         [language === 'pl' ? 'pl' : 'en-US']: currentLocale
@@ -144,6 +211,34 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
     };
     setSelectedEvent(newEvent);
     setIsEventModalOpen(true);
+  };
+
+  const handleNavigate = (newDate: Date) => {
+    // Update current date
+    setCurrentDate(newDate);
+    
+    // Call parent callback if provided
+    if (onDateChange) {
+      onDateChange(newDate);
+    }
+  };
+
+  const handleDrillDown = (date: Date, view: string) => {
+    console.log('Drill down called:', { date, view, currentView });
+    
+    // Update current date to the clicked date
+    setCurrentDate(date);
+    
+    // Call parent callback if provided
+    if (onDateChange) {
+      onDateChange(date);
+    }
+
+    // Switch to day view when clicking on a day in month view
+    if (currentView === 'month' && onViewChange) {
+      console.log('Switching to day view for date:', date);
+      onViewChange('day');
+    }
   };
 
   const handleSaveEvent = async (eventData: CalendarEvent) => {
@@ -421,11 +516,10 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
           
           <div className="flex items-center space-x-3">
             <h2 className="text-xl font-bold bg-gradient-to-r from-slate-800 to-slate-600 bg-clip-text text-transparent">
-              {format(currentDate,
+              {formatPolishDate(currentDate,
                 calendarView === 'month' ? 'MMMM yyyy' :
                 calendarView === 'week' ? 'MMMM yyyy' :
-                'MMMM d, yyyy',
-                { locale: language === 'pl' ? pl : enUS }
+                'MMMM d, yyyy'
               )}
             </h2>
             <button
@@ -483,11 +577,11 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
                         <div className="flex items-center space-x-4 text-sm text-slate-600 mb-3">
                           <span className="flex items-center space-x-1">
                             <div className="w-1 h-1 bg-slate-400 rounded-full" />
-                            <span>{format(event.start, 'MMM d, yyyy', { locale: language === 'pl' ? pl : enUS })}</span>
+                            <span>{formatPolishDate(event.start, 'MMM d, yyyy')}</span>
                           </span>
                           <span className="flex items-center space-x-1">
                             <div className="w-1 h-1 bg-slate-400 rounded-full" />
-                            <span>{format(event.start, 'H:mm', { locale: language === 'pl' ? pl : enUS })} - {format(event.end, 'H:mm', { locale: language === 'pl' ? pl : enUS })}</span>
+                            <span>{format(event.start, 'HH:mm')} - {format(event.end, 'HH:mm')}</span>
                           </span>
                           {event.category && (
                             <span className="bg-slate-100 text-slate-600 px-2 py-1 rounded-full text-xs">
@@ -536,9 +630,8 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
               view={calendarView as any}
               onView={() => {}} // Controlled externally
               date={currentDate}
-              onNavigate={(newDate) => {
-                setCurrentDate(newDate);
-              }}
+              onNavigate={handleNavigate}
+              onDrillDown={handleDrillDown}
               onSelectEvent={handleSelectEvent}
               onSelectSlot={handleSelectSlot}
               selectable
@@ -551,19 +644,27 @@ const CalendarView: React.FC<CalendarViewProps> = ({ currentView, events, setEve
               scrollToTime={new Date(2024, 0, 1, 8, 0)}
               min={new Date(2024, 0, 1, 6, 0)}
               max={new Date(2024, 0, 1, 22, 0)}
+              culture={language === 'pl' ? 'pl' : 'en-US'}
               formats={{
-                monthHeaderFormat: 'MMMM yyyy',
-                dayHeaderFormat: 'eeee',
+                monthHeaderFormat: (date: Date) => formatPolishDate(date, 'MMMM yyyy'),
+                dayHeaderFormat: (date: Date) => formatPolishDate(date, 'eeee'),
                 dayRangeHeaderFormat: ({ start, end }) => {
-                  const locale = language === 'pl' ? pl : enUS;
-                  return `${format(start, 'MMM d', { locale })} - ${format(end, 'MMM d, yyyy', { locale })}`;
+                  return `${formatPolishDate(start, 'MMM d')} - ${formatPolishDate(end, 'MMM d, yyyy')}`;
                 },
-                agendaDateFormat: 'MMM dd',
-                agendaTimeFormat: 'H:mm',
+                agendaDateFormat: (date: Date) => formatPolishDate(date, 'MMM d'),
+                agendaTimeFormat: (date: Date) => format(date, 'HH:mm'),
                 agendaTimeRangeFormat: ({ start, end }) => {
-                  const locale = language === 'pl' ? pl : enUS;
-                  return `${format(start, 'H:mm', { locale })} - ${format(end, 'H:mm', { locale })}`;
+                  return `${format(start, 'HH:mm')} - ${format(end, 'HH:mm')}`;
                 },
+                timeGutterFormat: (date: Date) => format(date, 'HH:mm'),
+                eventTimeRangeFormat: ({ start, end }) => {
+                  return `${format(start, 'HH:mm')} - ${format(end, 'HH:mm')}`;
+                },
+                selectRangeFormat: ({ start, end }) => {
+                  return `${format(start, 'HH:mm')} - ${format(end, 'HH:mm')}`;
+                },
+                dayFormat: (date: Date) => format(date, 'd'),
+                dateFormat: (date: Date) => format(date, 'd'),
               }}
             />
           </div>
